@@ -29,6 +29,18 @@ def _gap_adjusted_from(event_date, lpas: list[dict]):
 	return max(getdate(event_date), add_days(max(ends), 1)) if ends else getdate(event_date)
 
 
+def _load_contract(contract: str | None, employee: str):
+	if not contract:
+		frappe.throw(_("Contract is required for this event"))
+	doc = frappe.get_doc("Employee Contract", contract)
+	doc.check_permission("read")
+	if doc.employee != employee:
+		frappe.throw(_("Contract {0} does not belong to employee {1}").format(contract, employee))
+	if doc.docstatus != 1:
+		frappe.throw(_("Contract {0} is not submitted").format(contract))
+	return doc
+
+
 def _period_covering(company: str, on_date):
 	if not on_date:
 		return None
@@ -77,10 +89,8 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 		basis_options = ["Contract Dates", "Joining Date", "Leave Period"]
 		default_basis = "Contract Dates" if (needs_contract or latest_contract) else "Leave Period"
 	elif event == "renewal":
-		if not contract:
-			frappe.throw(_("Contract is required for this event"))
-		c = frappe.db.get_value("Employee Contract", contract, ["start_date", "end_date"], as_dict=True)
-		if not c or not c.start_date or not c.end_date:
+		c = _load_contract(contract, employee)
+		if not c.start_date or not c.end_date:
 			frappe.throw(_("Contract {0} has no dates").format(contract))
 		proposed_from = _gap_adjusted_from(c.start_date, lpas)
 		proposed_to = getdate(c.end_date)
@@ -88,9 +98,7 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 		basis_options = ["Contract Dates", "Joining Date", "Leave Period"]
 		default_basis = "Contract Dates"
 	else:
-		if not contract:
-			frappe.throw(_("Contract is required for this event"))
-		confirmation_date = frappe.db.get_value("Employee Contract", contract, "confirmation_date")
+		confirmation_date = _load_contract(contract, employee).confirmation_date
 		if not confirmation_date:
 			frappe.throw(_("Contract {0} has no confirmation date").format(contract))
 		proposed_from = _gap_adjusted_from(confirmation_date, lpas)
