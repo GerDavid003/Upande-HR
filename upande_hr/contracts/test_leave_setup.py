@@ -209,3 +209,16 @@ class TestLeaveSetup(HRMSTestSuite):
 	def test_setup_unknown_basis_rejected(self):
 		with self.assertRaises(frappe.ValidationError):
 			setup_contract_and_leave(self.emp, None, {"leave_policy": self.policy, "basis": "Bogus"})
+
+	def test_context_confirmation_outside_periods_defaults_to_confirmation_date(self):
+		c = make_contract(self.emp, "2026-01-01", "2027-12-31")
+		confirm_as_permanent(c.name, "2027-06-01", "Permanent")
+		ctx = self.ctx(event="confirmation", contract=c.name)
+		self.assertIsNone(ctx["default_leave_period"])
+		self.assertEqual(ctx["default_basis"], "Confirmation Date")
+
+	def test_context_renewal_outside_periods_has_no_default_period(self):
+		make_contract(self.emp, "2026-07-01", "2026-12-31")
+		renewal = make_contract(self.emp, "2027-01-01", "2027-06-30")
+		ctx = self.ctx(event="renewal", contract=renewal.name)
+		self.assertIsNone(ctx["default_leave_period"])
