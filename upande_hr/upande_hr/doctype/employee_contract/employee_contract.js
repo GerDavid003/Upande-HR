@@ -22,6 +22,15 @@ frappe.ui.form.on("Employee Contract", {
 		}
 	},
 
+	on_submit(frm) {
+		if (!frm.doc.previous_contract || frm.__uhr_renewal_prompted === frm.doc.modified) return;
+		frm.__uhr_renewal_prompted = frm.doc.modified;
+		upande_hr.contract_leave_setup.open(frm.doc.employee, {
+			event: "renewal",
+			contract: frm.doc.name,
+		});
+	},
+
 	start_date(frm) {
 		frm.trigger("set_end_date");
 	},
