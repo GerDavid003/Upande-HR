@@ -62,6 +62,12 @@ new roles.
 HRMS already permits a new LPA once the previous one is cancelled/deleted or has expired (it only
 rejects overlapping submitted LPAs). Nothing extra to build.
 
+## Leave amounts (decided 2026-11-30)
+Allocation amounts follow HRMS unchanged: every submitted LPA grants each non-earned leave type's
+full annual allocation, whatever the assignment's length, including each renewal's LPA. Earned
+leave types (e.g. Kaitet's Annual Leave, monthly) accrue as HRMS schedules them. The user chose
+this over pro-rating by assignment length.
+
 ## Non-goals / limitations
 - Switching policy mid-assignment (e.g. probation → permanent policy while the old LPA still runs)
   is manual; cancelling an LPA also removes its leave allocations.
