@@ -110,8 +110,10 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 		basis_options = ["Confirmation Date", "Leave Period", "Joining Date"]
 		default_basis = "Leave Period"
 
-	period = _period_covering(emp.company, proposed_from) or _period_covering(emp.company, today_d)
+	period = _period_covering(emp.company, proposed_from if proposed_from else today_d)
 	default_period = period.name if period else None
+	if event == "confirmation" and not default_period:
+		default_basis = "Confirmation Date"
 
 	joining_to = (
 		get_last_day(add_months(emp.date_of_joining, 12)) if emp.date_of_joining else None
