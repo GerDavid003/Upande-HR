@@ -5,7 +5,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, get_last_day, getdate, today
+from frappe.utils import add_days, escape_html, add_months, get_last_day, getdate, today
 
 from upande_hr.contracts.sync import get_latest_contract
 
@@ -29,15 +29,23 @@ def _gap_adjusted_from(event_date, lpas: list[dict]):
 	return max(getdate(event_date), add_days(max(ends), 1)) if ends else getdate(event_date)
 
 
+def _overlaps(period, lpas: list[dict]) -> bool:
+	"""True if any submitted LPA overlaps the leave period's dates."""
+	return any(
+		getdate(a.effective_from) <= getdate(period.to_date) and getdate(a.effective_to) >= getdate(period.from_date)
+		for a in lpas
+	)
+
+
 def _load_contract(contract: str | None, employee: str):
 	if not contract:
 		frappe.throw(_("Contract is required for this event"))
 	doc = frappe.get_doc("Employee Contract", contract)
 	doc.check_permission("read")
 	if doc.employee != employee:
-		frappe.throw(_("Contract {0} does not belong to employee {1}").format(contract, employee))
+		frappe.throw(_("Contract {0} does not belong to employee {1}").format(frappe.bold(escape_html(contract)), frappe.bold(escape_html(employee))))
 	if doc.docstatus != 1:
-		frappe.throw(_("Contract {0} is not submitted").format(contract))
+		frappe.throw(_("Contract {0} is not submitted").format(frappe.bold(escape_html(contract))))
 	return doc
 
 
@@ -52,7 +60,7 @@ def _period_covering(company: str, on_date):
 			"from_date": ("<=", getdate(on_date)),
 			"to_date": (">=", getdate(on_date)),
 		},
-		["name", "to_date"],
+		["name", "from_date", "to_date"],
 		order_by="from_date desc",
 		as_dict=True,
 	)
@@ -62,7 +70,7 @@ def _period_covering(company: str, on_date):
 @frappe.whitelist()
 def get_setup_context(employee: str, event: str = "setup", contract: str | None = None) -> dict:
 	if event not in EVENTS:
-		frappe.throw(_("Unknown event {0}").format(event))
+		frappe.throw(_("Unknown event {0}").format(frappe.bold(escape_html(event))))
 	emp = frappe.get_doc("Employee", employee)
 	emp.check_permission("read")
 
@@ -87,11 +95,20 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 			proposed_to = getdate(latest_contract["end_date"])
 		needs_leave = not any(getdate(a.effective_to) >= today_d for a in lpas)
 		basis_options = ["Contract Dates", "Joining Date", "Leave Period"]
-		default_basis = "Contract Dates" if (needs_contract or latest_contract) else "Leave Period"
+		contract_ok = needs_contract or bool(
+			latest_contract
+			and latest.status != "Confirmed"
+			and proposed_from <= proposed_to
+		)
+		default_basis = "Contract Dates"
+		if not contract_ok:
+			# the latest contract cannot drive the dates: do not propose from > to
+			proposed_from = proposed_to = None
+			default_basis = None  # decided below, once the leave period is known
 	elif event == "renewal":
 		c = _load_contract(contract, employee)
 		if not c.start_date or not c.end_date:
-			frappe.throw(_("Contract {0} has no dates").format(contract))
+			frappe.throw(_("Contract {0} has no dates").format(frappe.bold(escape_html(contract))))
 		proposed_from = _gap_adjusted_from(c.start_date, lpas)
 		proposed_to = getdate(c.end_date)
 		needs_leave = proposed_from <= proposed_to
@@ -100,7 +117,7 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 	else:
 		confirmation_date = _load_contract(contract, employee).confirmation_date
 		if not confirmation_date:
-			frappe.throw(_("Contract {0} has no confirmation date").format(contract))
+			frappe.throw(_("Contract {0} has no confirmation date").format(frappe.bold(escape_html(contract))))
 		proposed_from = _gap_adjusted_from(confirmation_date, lpas)
 		period = _period_covering(emp.company, proposed_from)
 		proposed_to = (
@@ -112,8 +129,11 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 
 	period = _period_covering(emp.company, proposed_from if proposed_from else today_d)
 	default_period = period.name if period else None
-	if event == "confirmation" and not default_period:
+	usable_period = bool(period) and not _overlaps(period, lpas)
+	if event == "confirmation" and not usable_period:
 		default_basis = "Confirmation Date"
+	elif event == "setup" and default_basis is None:
+		default_basis = "Leave Period" if usable_period else "Contract Dates"
 
 	joining_to = (
 		get_last_day(add_months(emp.date_of_joining, 12)) if emp.date_of_joining else None
@@ -127,6 +147,7 @@ def get_setup_context(employee: str, event: str = "setup", contract: str | None 
 		"needs_contract": bool(needs_contract),
 		"needs_leave": bool(needs_leave),
 		"latest_contract": latest_contract,
+		"lpas": [dict(a) for a in lpas],
 		"current_lpa": dict(lpas[0]) if lpas else None,
 		"leave_covered_until": max((a.effective_to for a in lpas), default=None),
 		"basis_options": basis_options,
@@ -150,11 +171,16 @@ def setup_contract_and_leave(
 	if leave:
 		basis = leave.get("basis")
 		if basis not in BASES:
-			frappe.throw(_("Unknown leave basis {0}").format(basis))
+			frappe.throw(_("Unknown leave basis {0}").format(frappe.bold(escape_html(basis))))
 		if not leave.get("leave_policy"):
 			frappe.throw(_("Leave Policy is required"))
 		if basis in EXPLICIT_DATE_BASES and not (leave.get("effective_from") and leave.get("effective_to")):
 			frappe.throw(_("Effective From and Effective To are required for {0}").format(_(basis)))
+		if (
+			basis in EXPLICIT_DATE_BASES
+			and getdate(leave["effective_from"]) > getdate(leave["effective_to"])
+		):
+			frappe.throw(_("Effective From cannot be after Effective To"))
 		if basis == "Leave Period" and not leave.get("leave_period"):
 			frappe.throw(_("Leave Period is required"))
 
