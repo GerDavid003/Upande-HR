@@ -23,6 +23,7 @@ frappe.ui.form.on("Employee Contract", {
 	},
 
 	on_submit(frm) {
+		if (!frappe.model.can_create("Leave Policy Assignment")) return;
 		if (!frm.doc.previous_contract || frm.__uhr_renewal_prompted === frm.doc.modified) return;
 		frm.__uhr_renewal_prompted = frm.doc.modified;
 		upande_hr.contract_leave_setup.open(frm.doc.employee, {

@@ -222,3 +222,44 @@ class TestLeaveSetup(HRMSTestSuite):
 		renewal = make_contract(self.emp, "2027-01-01", "2027-06-30")
 		ctx = self.ctx(event="renewal", contract=renewal.name)
 		self.assertIsNone(ctx["default_leave_period"])
+
+	def test_context_confirmation_overlapping_lpa_defaults_to_confirmation_date(self):
+		c = self._confirmed()
+		lpa = self.make_lpa("2026-01-01", "2026-05-31")
+		ctx = self.ctx(event="confirmation", contract=c.name)
+		self.assertEqual(str(ctx["proposed_from"]), "2026-06-01")
+		self.assertEqual(ctx["default_basis"], "Confirmation Date")
+		self.assertEqual(ctx["lpas"][0]["name"], lpa.name)
+
+	def test_context_setup_confirmed_expired_lpa_does_not_default_to_contract_dates(self):
+		self._confirmed()
+		self.make_lpa("2025-01-01", "2025-12-31")
+		ctx = self.ctx()
+		self.assertEqual(ctx["default_basis"], "Leave Period")
+		self.assertEqual(ctx["default_leave_period"], self.period)
+
+	def test_context_setup_confirmed_no_usable_period_has_empty_dates(self):
+		self._confirmed()
+		self.make_lpa("2026-01-01", "2026-03-31")
+		ctx = self.ctx()
+		self.assertEqual(ctx["default_basis"], "Contract Dates")
+		self.assertIsNone(ctx["proposed_from"])
+		self.assertIsNone(ctx["proposed_to"])
+
+	def test_setup_from_after_to_rejected(self):
+		with self.assertRaises(frappe.ValidationError):
+			setup_contract_and_leave(
+				self.emp,
+				None,
+				{
+					"leave_policy": self.policy,
+					"basis": "Contract Dates",
+					"effective_from": "2026-07-01",
+					"effective_to": "2026-06-30",
+				},
+			)
+
+	def test_error_messages_escape_client_values(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.ctx(event="<img src=x>")
+		self.assertNotIn("<img", frappe.local.message_log[-1]["message"])

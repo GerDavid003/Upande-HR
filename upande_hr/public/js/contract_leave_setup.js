@@ -9,11 +9,19 @@ frappe.provide("upande_hr.contract_leave_setup");
 		return frappe.datetime.add_days(frappe.datetime.add_months(start, months), -1);
 	}
 
+	// Whether the user can create anything this dialog offers for the event.
+	function can_use(event) {
+		const lpa = frappe.model.can_create("Leave Policy Assignment");
+		return event === "setup" ? lpa || frappe.model.can_create("Employee Contract") : lpa;
+	}
+	upande_hr.contract_leave_setup.can_use = can_use;
+
 	// Open the dialog. `employee` may be a name or a form object.
 	upande_hr.contract_leave_setup.open = function (employee, opts) {
 		opts = opts || {};
 		const event = opts.event || "setup";
 		if (employee && employee.doc) employee = employee.doc.name;
+		if (!can_use(event)) return;
 
 		frappe.call({
 			method: API + "get_setup_context",
@@ -40,6 +48,9 @@ frappe.provide("upande_hr.contract_leave_setup");
 
 	function show_dialog(employee, event, ctx, opts) {
 		const is_setup = event === "setup";
+		const can_contract = is_setup && frappe.model.can_create("Employee Contract");
+		const can_leave = frappe.model.can_create("Leave Policy Assignment");
+		const explicit = "eval:doc.assign_leave && ['Contract Dates','Confirmation Date'].includes(doc.basis)";
 		const title = {
 			setup: __("Set up Contract & Leave"),
 			renewal: __("Assign Leave for Renewed Contract"),
@@ -49,13 +60,13 @@ frappe.provide("upande_hr.contract_leave_setup");
 		const d = new frappe.ui.Dialog({
 			title,
 			fields: [
-				{ fieldtype: "Section Break", label: __("Contract"), hidden: is_setup ? 0 : 1 },
+				{ fieldtype: "Section Break", label: __("Contract"), hidden: can_contract ? 0 : 1 },
 				{
 					fieldname: "create_contract",
 					fieldtype: "Check",
 					label: __("Create Contract"),
-					default: ctx.needs_contract ? 1 : 0,
-					hidden: is_setup ? 0 : 1,
+					default: can_contract && ctx.needs_contract ? 1 : 0,
+					hidden: can_contract ? 0 : 1,
 					onchange: () => refresh_dates(),
 				},
 				{
@@ -98,13 +109,13 @@ frappe.provide("upande_hr.contract_leave_setup");
 					mandatory_depends_on: "create_contract",
 					onchange: () => refresh_dates(),
 				},
-				{ fieldtype: "Section Break", label: __("Leave") },
+				{ fieldtype: "Section Break", label: __("Leave"), hidden: can_leave ? 0 : 1 },
 				{
 					fieldname: "assign_leave",
 					fieldtype: "Check",
 					label: __("Assign Leave"),
-					default: ctx.needs_leave || !is_setup ? 1 : 0,
-					hidden: is_setup ? 0 : 1,
+					default: can_leave && (ctx.needs_leave || !is_setup) ? 1 : 0,
+					hidden: can_leave && is_setup ? 0 : 1,
 				},
 				{
 					fieldname: "leave_policy",
@@ -140,12 +151,14 @@ frappe.provide("upande_hr.contract_leave_setup");
 					fieldtype: "Date",
 					label: __("Effective From"),
 					depends_on: "assign_leave",
+					mandatory_depends_on: explicit,
 				},
 				{
 					fieldname: "effective_to",
 					fieldtype: "Date",
 					label: __("Effective To"),
 					depends_on: "assign_leave",
+					mandatory_depends_on: explicit,
 				},
 				{ fieldname: "note", fieldtype: "HTML" },
 			],
@@ -174,7 +187,7 @@ frappe.provide("upande_hr.contract_leave_setup");
 			const ro = (name, val) => d.set_df_property(name, "read_only", val ? 1 : 0);
 			const notes = [];
 
-			if (ctx.current_lpa) {
+			if (ctx.current_lpa && ["Contract Dates", "Confirmation Date"].includes(basis)) {
 				notes.push(
 					`<p class="text-muted">${__(
 						"Current assignment {0} ({1}) runs to {2}; the new one starts after it.",
@@ -201,7 +214,7 @@ frappe.provide("upande_hr.contract_leave_setup");
 			} else if (basis === "Joining Date") {
 				from = ctx.date_of_joining;
 				to = ctx.joining_to;
-				readonly = true;
+				readonly = true; // From is fixed by HRMS; To stays editable
 			} else if (basis === "Leave Period") {
 				readonly = true;
 				const lp = d.get_value("leave_period");
@@ -212,6 +225,25 @@ frappe.provide("upande_hr.contract_leave_setup");
 						const m = res.message || {};
 						d.set_value("effective_from", m.from_date || null);
 						d.set_value("effective_to", m.to_date || null);
+						const clash = (ctx.lpas || []).find(
+							(a) => a.effective_from <= m.to_date && a.effective_to >= m.from_date
+						);
+						set_note(
+							notes.concat(
+								clash
+									? [
+											`<p class="text-danger">${__(
+												"This period overlaps {0} ({1} to {2}). Pick another basis or period.",
+												[
+													esc(clash.name),
+													esc(frappe.datetime.str_to_user(clash.effective_from)),
+													esc(frappe.datetime.str_to_user(clash.effective_to)),
+												]
+											)}</p>`,
+									  ]
+									: []
+							)
+						);
 					});
 				} else {
 					d.set_value("effective_from", null);
@@ -224,7 +256,7 @@ frappe.provide("upande_hr.contract_leave_setup");
 			}
 
 			ro("effective_from", readonly);
-			ro("effective_to", readonly);
+			ro("effective_to", false);
 			d.set_value("effective_from", from || null);
 			d.set_value("effective_to", to || null);
 			if (from && to && from > to) {
@@ -238,6 +270,17 @@ frappe.provide("upande_hr.contract_leave_setup");
 		}
 
 		function submit(values) {
+			const explicit_basis = ["Contract Dates", "Confirmation Date"].includes(values.basis);
+			if (
+				(values.assign_leave || !is_setup) &&
+				explicit_basis &&
+				values.effective_from &&
+				values.effective_to &&
+				values.effective_from > values.effective_to
+			) {
+				frappe.msgprint(__("Effective From cannot be after Effective To"));
+				return;
+			}
 			const contract = is_setup && values.create_contract
 				? {
 						employment_type: values.employment_type,
