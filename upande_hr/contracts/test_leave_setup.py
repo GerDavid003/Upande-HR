@@ -191,3 +191,21 @@ class TestLeaveSetup(HRMSTestSuite):
 			},
 		)
 		self.assertTrue(res["leave_policy_assignment"])
+
+	def test_context_contract_of_other_employee_rejected(self):
+		renewal = self._renewal()
+		other = frappe.db.get_value("Employee", {"name": ("!=", self.emp)}, "name")
+		if not other:
+			other = frappe.get_doc(
+				{**self.employee.as_dict(), "name": None, "first_name": "UHR Other", "employee_name": None}
+			).insert().name
+		with self.assertRaises(frappe.ValidationError):
+			get_setup_context(other, event="renewal", contract=renewal.name)
+
+	def test_context_unknown_event_rejected(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.ctx(event="bogus")
+
+	def test_setup_unknown_basis_rejected(self):
+		with self.assertRaises(frappe.ValidationError):
+			setup_contract_and_leave(self.emp, None, {"leave_policy": self.policy, "basis": "Bogus"})
