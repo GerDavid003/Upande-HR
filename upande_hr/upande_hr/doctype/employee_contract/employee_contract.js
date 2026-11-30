@@ -81,7 +81,12 @@ frappe.ui.form.on("Employee Contract", {
 					freeze: true,
 					callback() {
 						d.hide();
-						frm.reload_doc();
+						frm.reload_doc().then(() =>
+							upande_hr.contract_leave_setup.open(frm.doc.employee, {
+								event: "confirmation",
+								contract: frm.doc.name,
+							})
+						);
 					},
 				});
 			},
