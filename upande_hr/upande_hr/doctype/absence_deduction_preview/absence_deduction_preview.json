@@ -1,0 +1,115 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 00:00:00",
+ "description": "Created every Friday morning by the Absent deduction: the absences Sunday's run will deduct unless an Attendance Request or leave is approved first. HR's UI Notifications send it. Never edited after it is created.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "preview_date",
+  "deduction_run_date",
+  "column_break_dates",
+  "from_date",
+  "to_date",
+  "column_break_totals",
+  "total_employees",
+  "total_days",
+  "rows_section",
+  "rows"
+ ],
+ "fields": [
+  {
+   "fieldname": "preview_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Preview Date",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "deduction_run_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Deduction Run Date",
+   "description": "The Sunday whose run will deduct these days.",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_dates",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "Absences From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "Absences To",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_totals",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_employees",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Total Employees",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_days",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Total Days",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rows_section",
+   "fieldtype": "Section Break",
+   "label": "To Be Deducted"
+  },
+  {
+   "fieldname": "rows",
+   "fieldtype": "Table",
+   "label": "Rows",
+   "options": "Absence Deduction Preview Row",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-02 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Absence Deduction Preview",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "preview_date",
+ "sort_order": "DESC",
+ "states": []
+}

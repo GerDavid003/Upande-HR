@@ -1,0 +1,86 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "absence_date",
+  "weekday",
+  "reason",
+  "leave_type",
+  "balance_after"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "absence_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Absence Date",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "weekday",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Weekday",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "leave_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Leave Type",
+   "options": "Leave Type",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "description": "Annual Leave balance after this day and the employee's earlier days in this preview.",
+   "fieldname": "balance_after",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Balance After",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Absence Deduction Preview Row",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

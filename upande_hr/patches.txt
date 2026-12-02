@@ -6,5 +6,7 @@
 # Patches added in this section will be executed after doctypes are migrated
 # Must stay first: the seed patches below may call sync_fixtures, which ALTERs these columns.
 upande_hr.patches.v1_1.normalize_probation_end_date
+# After normalize: it syncs fixtures itself, which ALTERs the probation columns.
+upande_hr.patches.v1_1.probation_days_to_months
 upande_hr.patches.v1_0.seed_absence_deduction_settings
 upande_hr.patches.v1_0.seed_mod_roster

@@ -404,33 +404,85 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.assertIn(self.hr_manager, self.sent[0]["recipients"])
 
 	def test_negative_balance_allowed_deducts_into_negative(self):
-		"""TSH parity: allow_negative wins over Skip and flag / Leave Without Pay."""
+		"""TSH parity: with Skip and flag, allow_negative deducts into a negative balance."""
 		frappe.db.set_value("Leave Type", AL, "allow_negative", 1)
-		for setting in (SKIP_AND_FLAG, LEAVE_WITHOUT_PAY):
-			with self.subTest(setting=setting):
-				frappe.db.savepoint("ald_negative")
-				frappe.db.set_single_value("HR Settings", ON_INSUFFICIENT, setting)
-				poor = make_employee(self.company, GRADE, "Poor")
-				allocate(poor, AL, 0.5)
-				mark_absent(poor, MONDAY)
-				mark_absent(poor, TUESDAY)
-				self.sent.clear()
+		frappe.db.set_single_value("HR Settings", ON_INSUFFICIENT, SKIP_AND_FLAG)
+		poor = make_employee(self.company, GRADE, "Poor")
+		allocate(poor, AL, 0.5)
+		mark_absent(poor, MONDAY)
+		mark_absent(poor, TUESDAY)
+		self.sent.clear()
 
-				result = self.run_week()
-				mon, tue = self.rows_for(result, poor)
-				self.assertEqual(
-					(mon.action, mon.status, mon.leave_type), (ad.ACTION_DEDUCT, ad.DEDUCTED, AL)
-				)
-				self.assertEqual((mon.balance_before, mon.balance_after), (0.5, -0.5))
-				self.assertEqual((tue.balance_before, tue.balance_after), (-0.5, -1.5))
-				self.assertIn("negative balance", tue.reason)
-				self.assertEqual(
-					frappe.db.get_value("Leave Application", tue.leave_application, "leave_type"), AL
-				)
-				# The balance (negative) is in the employee's email; nothing goes to HR.
-				self.assertIn("<b>-1.5</b>", self.sent[-1]["message"])
-				self.assertTrue(all("need attention" not in m["subject"] for m in self.sent))
-				frappe.db.rollback(save_point="ald_negative")
+		result = self.run_week()
+		mon, tue = self.rows_for(result, poor)
+		self.assertEqual((mon.action, mon.status, mon.leave_type), (ad.ACTION_DEDUCT, ad.DEDUCTED, AL))
+		self.assertEqual((mon.balance_before, mon.balance_after), (0.5, -0.5))
+		self.assertEqual((tue.balance_before, tue.balance_after), (-0.5, -1.5))
+		self.assertIn("negative balance", tue.reason)
+		self.assertEqual(frappe.db.get_value("Leave Application", tue.leave_application, "leave_type"), AL)
+		# The balance (negative) is in the employee's email; nothing goes to HR.
+		self.assertIn("<b>-1.5</b>", self.sent[-1]["message"])
+		self.assertTrue(all("need attention" not in m["subject"] for m in self.sent))
+
+	def test_lwp_setting_wins_over_negative_balance(self):
+		"""Leave Without Pay books LWP below one day even when Annual Leave allows negative."""
+		frappe.db.set_value("Leave Type", AL, "allow_negative", 1)
+		frappe.db.set_single_value("HR Settings", ON_INSUFFICIENT, LEAVE_WITHOUT_PAY)
+		poor = make_employee(self.company, GRADE, "Poor")
+		allocate(poor, AL, 1.5)
+		for day in (MONDAY, TUESDAY, WEDNESDAY):
+			mark_absent(poor, day)
+
+		planned = self.rows_for(self.run_week(dry_run=1), poor)
+		result = self.run_week()
+		booked = self.rows_for(result, poor)
+		mon, tue, wed = booked
+		self.assertEqual((mon.action, mon.leave_type, mon.balance_after), (ad.ACTION_DEDUCT, AL, 0.5))
+		self.assertEqual((tue.action, tue.leave_type, tue.balance_before), (ad.ACTION_LWP, LWP, 0.5))
+		self.assertEqual((wed.action, wed.leave_type, wed.balance_after), (ad.ACTION_LWP, LWP, 0.5))
+		self.assertEqual(
+			[frappe.db.get_value("Leave Application", r.leave_application, "leave_type") for r in booked],
+			[AL, LWP, LWP],
+		)
+		# The balance never went negative.
+		self.assertEqual(
+			ad.get_leave_balance_on(poor, AL, WEDNESDAY, consider_all_leaves_in_the_allocation_period=True),
+			0.5,
+		)
+		# The dry run beforehand planned exactly that.
+		self.assertEqual(
+			[(r.action, r.leave_type, r.balance_before, r.balance_after) for r in planned],
+			[(r.action, r.leave_type, r.balance_before, r.balance_after) for r in booked],
+		)
+
+		# Manual leave applications are unaffected: Annual Leave can still go negative by hand.
+		frappe.get_doc(
+			{
+				"doctype": "Leave Application",
+				"employee": poor,
+				"leave_type": AL,
+				"from_date": FRIDAY,
+				"to_date": FRIDAY,
+				"status": "Approved",
+				"leave_approver": self.hr_manager,
+			}
+		).submit()
+		self.assertEqual(
+			ad.get_leave_balance_on(poor, AL, FRIDAY, consider_all_leaves_in_the_allocation_period=True),
+			-0.5,
+		)
+
+	def test_dry_run_balance_is_cumulative(self):
+		"""A dry run lowers the balance per planned day, as the real run's bookings do."""
+		for day in (MONDAY, TUESDAY, WEDNESDAY):
+			mark_absent(self.employee, day)
+		planned = self.rows_for(self.run_week(dry_run=1), self.employee)
+		self.assertEqual([(r.balance_before, r.balance_after) for r in planned], [(5, 4), (4, 3), (3, 2)])
+		booked = self.rows_for(self.run_week(), self.employee)
+		self.assertEqual(
+			[(r.balance_before, r.balance_after) for r in planned],
+			[(r.balance_before, r.balance_after) for r in booked],
+		)
 
 	def test_negative_balance_allowed_without_any_allocation(self):
 		frappe.db.set_value("Leave Type", AL, "allow_negative", 1)

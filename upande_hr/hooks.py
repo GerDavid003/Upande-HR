@@ -135,7 +135,7 @@ fixtures = [
 					# its last field, HRMS's grade).
 					"Employee-custom_probation_tab",
 					"Employee-custom_probation_start_date",
-					"Employee-custom_probation_period_days",
+					"Employee-custom_probation_period_months",
 					"Employee-custom_probation_end_date",
 				],
 			]
@@ -254,6 +254,9 @@ scheduler_events = {
 		# Sunday 23:59 - closes out the Monday-Sunday week. Gated on
 		# HR Settings.custom_enable_absent_al_deduction inside the job.
 		"59 23 * * 0": ["upande_hr.attendance.absent_deduction.run_weekly"],
+		# Friday 08:00 - creates the Absence Deduction Preview of what Sunday's run will
+		# deduct; HR's UI Notifications email it. Same checkbox, checked inside the job.
+		"0 8 * * 5": ["upande_hr.attendance.deduction_preview.run_friday"],
 	},
 	# MOD Roster: extend the lists, cover warning and next-year check. Gated on
 	# HR Settings.custom_enable_mod_roster inside the job.

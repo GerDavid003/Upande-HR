@@ -33,11 +33,16 @@ Altura additions (settings in absence_settings.py, all on the HR Settings Upande
 - Every employee-date handled is written to Absence Leave Deduction, whose name is
   employee + date: a day is deducted at most once, ever. Cancelling the Leave
   Application marks the row Reversed and the day is never deducted again.
-- Balance below one day: if the Leave Type allows a negative balance the day is deducted
-  anyway and the balance goes negative (TSH parity). Otherwise the insufficient-balance
-  setting decides: Skip and flag (row Flagged, nothing deducted) or Leave Without Pay
-  (the day is booked against the LWP Leave Type instead).
-- run_absence_deduction() runs any date range, with a dry run that writes nothing.
+- Balance below one day: the insufficient-balance setting decides. Leave Without Pay books
+  the day against the LWP Leave Type instead, even when the deduction Leave Type allows a
+  negative balance (HR's choice for Altura, Dec 2026). Skip and flag deducts anyway when
+  the Leave Type allows a negative balance (TSH parity) and otherwise Flags the row with
+  nothing deducted. This only steers the automatic deduction: a Leave Application someone
+  files by hand is never looked at here.
+- run_absence_deduction() runs any date range, with a dry run that writes nothing. Within a
+  dry run each planned Annual Leave deduction lowers the balance the employee's next day is
+  planned against, the way the real run's booked Leave Applications do, so the actions and
+  balances it reports are the ones the real run would produce (see PendingDeductions).
 - The scheduled run does not work out "this week" from the date it runs on: the scheduler
   starts a 23:59 Sunday job at Monday 00:00 often enough (Altura, 23 Nov 2026), and that
   skipped every week. It covers CATCH_UP_DAYS back to the day that has just ended (see
@@ -84,6 +89,7 @@ from frappe.utils import (
 )
 from hrms.hr.doctype.leave_application.leave_application import (
 	get_employee_leave_approver,
+	get_leave_allocation_records,
 	get_leave_balance_on,
 )
 from hrms.hr.doctype.shift_assignment.shift_assignment import get_shift_details
@@ -232,9 +238,12 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 		# Already reported to HR by an earlier run; only an explicit run re-checks them.
 		absences = [a for a in absences if not is_flagged(a)]
 
+	# A real run books each Leave Application before planning the next day, so the ledger
+	# already carries it. A dry run books nothing and keeps the tally itself.
+	pending = PendingDeductions() if dry_run else None
 	rows = []
 	for absence in absences:
-		rows.append(process_absence(absence, settings, dry_run, outages))
+		rows.append(process_absence(absence, settings, dry_run, outages, pending))
 
 	if not dry_run:
 		send_hr_summary([r for r in rows if r.status in (FLAGGED, ERROR)], from_date, to_date, outages)
@@ -262,6 +271,35 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 		},
 		"rows": rows,
 	}
+
+
+class PendingDeductions:
+	"""Annual Leave days a dry run has planned but not booked, per employee and allocation.
+
+	The balance plan() reads counts every leave in the allocation period, so in the real run
+	the day booked for Monday already lowers the balance Tuesday is planned against. A dry
+	run books nothing, so without this every day of a multi-day absence would be planned
+	against the same balance: three deductions would show one final figure three times, and
+	a balance of 1.5 would show three Annual Leave deductions where the real run books one
+	and then two Leave Without Pay days.
+
+	Keyed by allocation, so planned days count against the allocation they fall in and a
+	window that crosses into a new leave year starts again from that year's balance.
+	"""
+
+	def __init__(self):
+		self.days = {}
+
+	def key(self, employee: str, leave_type: str, date) -> tuple:
+		allocation = get_leave_allocation_records(employee, date, leave_type).get(leave_type) or {}
+		return employee, leave_type, allocation.get("from_date")
+
+	def taken(self, employee: str, leave_type: str, date) -> float:
+		return self.days.get(self.key(employee, leave_type, date), 0)
+
+	def add(self, employee: str, leave_type: str, date, days: float = 1):
+		key = self.key(employee, leave_type, date)
+		self.days[key] = self.days.get(key, 0) + days
 
 
 def is_flagged(absence) -> bool:
@@ -357,7 +395,9 @@ def get_outages(dates, settings) -> dict:
 	return outages
 
 
-def process_absence(absence, settings, dry_run: bool, outages: dict | None = None) -> frappe._dict:
+def process_absence(
+	absence, settings, dry_run: bool, outages: dict | None = None, pending: PendingDeductions | None = None
+) -> frappe._dict:
 	"""Decide (and unless dry_run, act on) one Absent employee-date. Never raises."""
 	row = frappe._dict(
 		employee=absence.employee,
@@ -376,7 +416,7 @@ def process_absence(absence, settings, dry_run: bool, outages: dict | None = Non
 	)
 
 	try:
-		plan(row, absence, settings, outages)
+		plan(row, absence, settings, outages, pending)
 	except Exception as e:
 		row.status, row.reason = ERROR, _("Could not evaluate: {0}").format(e)
 		if not dry_run:
@@ -438,8 +478,12 @@ def process_absence(absence, settings, dry_run: bool, outages: dict | None = Non
 	return row
 
 
-def plan(row, absence, settings, outages: dict | None = None):
-	"""Fill row.action, reason, leave_type and balances. Reads only."""
+def plan(row, absence, settings, outages: dict | None = None, pending: PendingDeductions | None = None):
+	"""Fill row.action, reason, leave_type and balances. Reads only.
+
+	`pending` is the dry run's tally of days it has planned but not booked (see
+	PendingDeductions); the real run passes None because its ledger already has them.
+	"""
 	existing = frappe.db.get_value(LOG, make_name(absence.employee, absence.attendance_date), "status")
 	if existing in (DEDUCTED, REVERSED):
 		row.action, row.status = ACTION_DONE, existing
@@ -483,27 +527,37 @@ def plan(row, absence, settings, outages: dict | None = None):
 			for_consumption=True,
 		).get("leave_balance_for_consumption")
 	)
+	if pending is not None:
+		balance -= pending.taken(absence.employee, leave_type, absence.attendance_date)
 	row.balance_before = balance
 
-	if balance >= 1:
+	def deduct():
 		row.action, row.leave_type, row.balance_after = ACTION_DEDUCT, leave_type, balance - 1
+		if pending is not None:
+			pending.add(absence.employee, leave_type, absence.attendance_date)
+
+	if balance >= 1:
+		deduct()
+		return
+
+	short = _("Insufficient {0} balance ({1}).").format(leave_type, flt(balance, 2))
+	if settings.on_insufficient_balance == LEAVE_WITHOUT_PAY and settings.lwp_leave_type:
+		# Checked before allow_negative: with Leave Without Pay chosen, a short balance is
+		# never pushed below zero, whatever the Leave Type allows.
+		row.action, row.leave_type, row.balance_after = ACTION_LWP, settings.lwp_leave_type, balance
+		row.reason = f"{row.reason} {short} " + _("Booked as {0}.").format(settings.lwp_leave_type)
 		return
 
 	if cint(frappe.db.get_value("Leave Type", leave_type, "allow_negative")):
-		# TSH parity: the Leave Type allows it, so the balance goes negative.
-		row.action, row.leave_type, row.balance_after = ACTION_DEDUCT, leave_type, balance - 1
+		# TSH parity (Skip and flag): the Leave Type allows it, so the balance goes negative.
+		deduct()
 		row.reason = f"{row.reason} " + _("{0} allows a negative balance; it goes to {1}.").format(
 			leave_type, flt(balance - 1, 2)
 		)
 		return
 
-	short = _("Insufficient {0} balance ({1}).").format(leave_type, balance)
-	if settings.on_insufficient_balance == LEAVE_WITHOUT_PAY and settings.lwp_leave_type:
-		row.action, row.leave_type, row.balance_after = ACTION_LWP, settings.lwp_leave_type, balance
-		row.reason = f"{row.reason} {short} " + _("Booked as {0}.").format(settings.lwp_leave_type)
-	else:
-		row.action, row.leave_type = ACTION_FLAG, leave_type
-		row.reason = f"{row.reason} {short} " + _("Nothing deducted; flagged for HR.")
+	row.action, row.leave_type = ACTION_FLAG, leave_type
+	row.reason = f"{row.reason} {short} " + _("Nothing deducted; flagged for HR.")
 
 
 def get_excuse(employee: str, date, settings=None, shift: str | None = None) -> str | None:
