@@ -6,7 +6,11 @@
 	var DEFAULT_SUBTITLE = "Full employee roster across your companies";
 
 	var els = {};
-	var state = { start: 0, total: 0, holidayLists: [], requestId: 0 };
+	var NOT_ASSIGNED_LABEL = "Not assigned";
+	var state = {
+		start: 0, total: 0, holidayLists: [], requestId: 0,
+		holidayApplied: "", notAssigned: H.NOT_ASSIGNED, optionsFailed: false,
+	};
 
 	function $(id) { return document.getElementById(id); }
 
@@ -19,7 +23,11 @@
 		els.subtitle.classList.toggle("is-error", !!isError);
 	}
 
-	function params() {
+	function holidayParam() {
+		return state.holidayApplied === NOT_ASSIGNED_LABEL ? state.notAssigned : state.holidayApplied;
+	}
+
+	function params(start) {
 		return {
 			company: els.company.value,
 			status: els.status.value,
@@ -29,9 +37,9 @@
 			unit: els.unit.value,
 			branch: els.branch.value,
 			shift: els.shift.value,
-			holiday_list: els.holiday.value.trim(),
+			holiday_list: holidayParam(),
 			search: els.search.value.trim(),
-			start: state.start,
+			start: start,
 			page_length: PAGE_LENGTH,
 		};
 	}
@@ -89,12 +97,13 @@
 		els.next.disabled = last >= state.total;
 	}
 
-	function load() {
+	function load(start) {
 		var id = ++state.requestId;
-		H.apiCall("hr_dashboard_employees.get_employees", params())
+		H.apiCall("hr_dashboard_employees.get_employees", params(start))
 			.then(function (data) {
 				if (id !== state.requestId) return; // stale response
-				setSubtitle(DEFAULT_SUBTITLE, false);
+				state.start = start; // commit the offset only once the page loaded
+				if (!state.optionsFailed) setSubtitle(DEFAULT_SUBTITLE, false);
 				render(data || {});
 			})
 			.catch(function () {
@@ -104,13 +113,18 @@
 	}
 
 	function reload() {
-		state.start = 0;
-		load();
+		load(0);
 	}
 
 	function applyHolidayList() {
 		var value = els.holiday.value.trim();
-		if (value === "" || state.holidayLists.indexOf(value) !== -1) reload();
+		if (value === "" || state.holidayLists.indexOf(value) !== -1) {
+			els.holiday.value = value;
+			state.holidayApplied = value;
+			reload();
+		} else {
+			els.holiday.value = state.holidayApplied; // unmatched text: revert
+		}
 	}
 
 	function clearFilters() {
@@ -118,6 +132,7 @@
 			els[k].value = "";
 		});
 		els.holiday.value = "";
+		state.holidayApplied = "";
 		els.search.value = "";
 		reload();
 	}
@@ -126,6 +141,7 @@
 		return H.apiCall("hr_dashboard_employees.get_employee_filter_options").then(function (o) {
 			o = o || {};
 			var na = o.not_assigned || H.NOT_ASSIGNED;
+			state.notAssigned = na;
 			H.populateSelect(els.company, o.companies, "All Companies");
 			H.populateSelect(els.status, o.statuses, "All Statuses");
 			H.populateSelect(els.designation, o.designations, "All Designations");
@@ -137,15 +153,14 @@
 			state.holidayLists = o.holiday_lists || [];
 			els.holidayOptions.innerHTML = "";
 			var notAssigned = document.createElement("option");
-			notAssigned.value = na;
-			notAssigned.label = "Not assigned";
+			notAssigned.value = NOT_ASSIGNED_LABEL;
 			els.holidayOptions.appendChild(notAssigned);
 			state.holidayLists.forEach(function (name) {
 				var opt = document.createElement("option");
 				opt.value = name;
 				els.holidayOptions.appendChild(opt);
 			});
-			state.holidayLists.push(na);
+			state.holidayLists.push(NOT_ASSIGNED_LABEL);
 		});
 	}
 
@@ -169,12 +184,10 @@
 		els.holiday.addEventListener("change", applyHolidayList);
 		els.clear.addEventListener("click", clearFilters);
 		els.prev.addEventListener("click", function () {
-			state.start = Math.max(0, state.start - PAGE_LENGTH);
-			load();
+			load(Math.max(0, state.start - PAGE_LENGTH));
 		});
 		els.next.addEventListener("click", function () {
-			state.start += PAGE_LENGTH;
-			load();
+			load(state.start + PAGE_LENGTH);
 		});
 
 		loadOptions()
@@ -183,6 +196,7 @@
 				if (els.status.value !== "Active") els.status.value = "";
 			})
 			.catch(function () {
+				state.optionsFailed = true;
 				setSubtitle("Could not load filter options. Please refresh and try again.", true);
 			})
 			.then(reload);

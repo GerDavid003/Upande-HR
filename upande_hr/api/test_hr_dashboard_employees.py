@@ -225,6 +225,15 @@ class IntegrationTestEmployeesEndpoints(IntegrationTestCase):
 
 	def test_search_special_characters_do_not_error(self):
 		self.assertIsInstance(get_employees(search="%'_"), dict)
+		# "%" must be matched literally, not as a wildcard
+		unfiltered = get_employees(status=None)["total"]
+		self.assertLess(get_employees(search="%", status=None)["total"], unfiltered)
+
+	def test_negative_start_and_page_length_are_clamped(self):
+		result = get_employees(start=-5, page_length=-1)
+		self.assertEqual(result["employees"], [])
+		first = get_employees(start=-5, page_length=3)
+		self.assertEqual([r["name"] for r in first["employees"]], [r["name"] for r in get_employees(start=0, page_length=3)["employees"]])
 
 	def test_shift_filter_agrees_with_column(self):
 		shift = self._first_option("shifts")

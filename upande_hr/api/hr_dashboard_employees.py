@@ -175,8 +175,8 @@ def get_employees(
 	page_length=50,
 ):
 	check_hr_manager()
-	start = int(start)
-	page_length = int(page_length)
+	start = max(int(start), 0)
+	page_length = min(max(int(page_length), 0), 500)
 
 	filters = _company_conditions([], company)
 	for fieldname, value in (
