@@ -306,3 +306,31 @@ class IntegrationTestEmployeesCompanyScoping(IntegrationTestCase):
 		for key, allowed in used.items():
 			for value in options[key]:
 				self.assertIn(value, allowed, key)
+
+
+class IntegrationTestEmployeesCompanyDependentOptions(IntegrationTestCase):
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_company_scopes_departments_and_units(self):
+		frappe.set_user("teddy@upande.com")
+		options = get_employee_filter_options(company="Karen Roses")
+		employees = frappe.get_all(
+			"Employee", filters={"company": "Karen Roses"}, fields=["department", "custom_farm"], limit=0
+		)
+		self.assertEqual(set(options["departments"]), {e.department for e in employees if e.department})
+		self.assertEqual(set(options["units"]), {e.custom_farm for e in employees if e.custom_farm})
+		self.assertGreater(len(options["companies"]), 1)
+
+	def test_company_does_not_scope_other_lists(self):
+		frappe.set_user("teddy@upande.com")
+		scoped = get_employee_filter_options(company="Karen Roses")
+		unscoped = get_employee_filter_options()
+		for key in ("designations", "branches", "shifts", "holiday_lists"):
+			self.assertEqual(scoped[key], unscoped[key], key)
+
+	def test_restricted_user_other_company_gets_empty_departments_and_units(self):
+		frappe.set_user("pkiarie@karenroses.com")
+		options = get_employee_filter_options(company="Kaitet Ltd.")
+		self.assertEqual(options["departments"], [])
+		self.assertEqual(options["units"], [])

@@ -213,18 +213,22 @@ def get_employees(
 		"cards": cards,
 	}
 
+COMPANY_DEPENDENT_OPTIONS = ("departments", "units")
+
 
 @frappe.whitelist()
-def get_employee_filter_options():
+def get_employee_filter_options(company=None):
 	check_hr_manager()
 	rows = _scoped_employees(_company_conditions([], None))
+	# Department and Unit/Division depend on the selected company; every other list does not.
+	company_rows = _scoped_employees(_company_conditions([], company)) if company else rows
 
-	def distinct(fieldname):
-		return sorted({r[fieldname] for r in rows if r.get(fieldname)})
+	def distinct(fieldname, source=rows):
+		return sorted({r[fieldname] for r in source if r.get(fieldname)})
 
 	options = {"companies": distinct("company"), "statuses": STATUS_OPTIONS}
 	for key, fieldname in OPTION_FIELDS.items():
-		options[key] = distinct(fieldname)
+		options[key] = distinct(fieldname, company_rows if key in COMPANY_DEPENDENT_OPTIONS else rows)
 	options["shifts"] = distinct("shift")
 	options["holiday_lists"] = distinct("holiday_list")
 	options["not_assigned"] = NOT_ASSIGNED

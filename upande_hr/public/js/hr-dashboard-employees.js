@@ -9,7 +9,7 @@
 	var NOT_ASSIGNED_LABEL = "Not assigned";
 	var state = {
 		start: 0, total: 0, holidayLists: [], requestId: 0,
-		holidayApplied: "", notAssigned: H.NOT_ASSIGNED, optionsFailed: false,
+		holidayApplied: "", optionsRequestId: 0, notAssigned: H.NOT_ASSIGNED, optionsFailed: false,
 	};
 
 	function $(id) { return document.getElementById(id); }
@@ -134,7 +134,30 @@
 		els.holiday.value = "";
 		state.holidayApplied = "";
 		els.search.value = "";
-		reload();
+		refreshScopedOptions().then(reload);
+	}
+
+	// Repopulate only the company-dependent selects (Department, Unit/Division).
+	// Resolves once handled (success or failure) so callers reload data exactly once.
+	function refreshScopedOptions() {
+		var id = ++state.optionsRequestId;
+		var company = els.company.value;
+		return H.apiCall("hr_dashboard_employees.get_employee_filter_options", company ? { company: company } : {})
+			.then(function (o) {
+				if (id !== state.optionsRequestId) return false; // stale: a newer company change owns the lists
+				o = o || {};
+				H.populateSelect(els.department, o.departments, "All Departments");
+				H.populateSelect(els.unit, o.units, "All Units/Divisions");
+				return true;
+			})
+			.catch(function () { return false; /* keep current lists */ });
+	}
+
+	function onCompanyChange() {
+		var id = state.optionsRequestId + 1;
+		refreshScopedOptions().then(function () {
+			if (id === state.optionsRequestId) reload(); // a newer change will reload itself
+		});
 	}
 
 	function loadOptions() {
@@ -177,9 +200,10 @@
 			prev: $("emp-prev"), next: $("emp-next"), pageLabel: $("emp-page-label"),
 		};
 
-		["company", "status", "designation", "department", "employmentType", "unit", "branch", "shift"].forEach(function (k) {
+		["status", "designation", "department", "employmentType", "unit", "branch", "shift"].forEach(function (k) {
 			els[k].addEventListener("change", reload);
 		});
+		els.company.addEventListener("change", onCompanyChange);
 		els.search.addEventListener("input", H.debounce(reload, 300));
 		els.holiday.addEventListener("change", applyHolidayList);
 		els.clear.addEventListener("click", clearFilters);
