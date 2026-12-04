@@ -2,7 +2,13 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
-from upande_hr.api.hr_dashboard_employees import effective_holiday_lists, effective_shifts
+from upande_hr.api.hr_dashboard_employees import (
+	NOT_ASSIGNED,
+	effective_holiday_lists,
+	effective_shifts,
+	get_employee_filter_options,
+	get_employees,
+)
 
 
 def _active_shift_assignments():
@@ -157,3 +163,137 @@ class IntegrationTestEffectiveResolvers(IntegrationTestCase):
 				"docstatus": docstatus,
 			}
 		).db_insert()
+
+
+class IntegrationTestEmployeesEndpoints(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("teddy@upande.com")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def _first_option(self, key):
+		values = get_employee_filter_options()[key]
+		if not values:
+			self.skipTest(f"no {key} options in site data")
+		return values[0]
+
+	def test_non_hr_manager_denied_on_both_endpoints(self):
+		user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": "no-hr-role@example.com",
+				"first_name": "No HR Role",
+				"send_welcome_email": 0,
+			}
+		).insert(ignore_permissions=True)
+		frappe.set_user(user.name)
+		self.assertRaises(frappe.PermissionError, get_employees)
+		self.assertRaises(frappe.PermissionError, get_employee_filter_options)
+
+	def test_total_and_cards_match_db(self):
+		result = get_employees()
+		self.assertEqual(result["total"], frappe.db.count("Employee"))
+		self.assertEqual(result["cards"]["total"], result["total"])
+		self.assertEqual(result["cards"]["male"], frappe.db.count("Employee", {"gender": "Male"}))
+		self.assertEqual(result["cards"]["female"], frappe.db.count("Employee", {"gender": "Female"}))
+		self.assertEqual(len(result["employees"]), 50)
+
+	def test_status_filter(self):
+		result = get_employees(status="Active")
+		self.assertEqual(result["total"], frappe.db.count("Employee", {"status": "Active"}))
+		self.assertTrue(all(r["status"] == "Active" for r in result["employees"]))
+
+	def test_each_simple_filter_narrows(self):
+		for key, param, field in (
+			("designations", "designation", "designation"),
+			("departments", "department", "department"),
+			("employment_types", "employment_type", "employment_type"),
+			("units", "unit", "custom_farm"),
+			("branches", "branch", "branch"),
+		):
+			value = self._first_option(key)
+			result = get_employees(**{param: value})
+			self.assertEqual(result["total"], frappe.db.count("Employee", {field: value}), key)
+			self.assertTrue(all(r[field] == value for r in result["employees"]), key)
+
+	def test_search_matches_id_and_name(self):
+		emp = get_employees()["employees"][0]
+		for term in (emp["name"], emp["employee_name"]):
+			names = [r["name"] for r in get_employees(search=term, page_length=500)["employees"]]
+			self.assertIn(emp["name"], names)
+
+	def test_search_special_characters_do_not_error(self):
+		self.assertIsInstance(get_employees(search="%'_"), dict)
+
+	def test_shift_filter_agrees_with_column(self):
+		shift = self._first_option("shifts")
+		result = get_employees(shift=shift, page_length=500)
+		self.assertGreater(result["total"], 0)
+		self.assertTrue(all(r["shift"] == shift for r in result["employees"]))
+		self.assertEqual(result["total"], result["cards"]["total"])
+
+	def test_not_assigned_shift_and_holiday_filters(self):
+		all_rows = frappe.get_all("Employee", fields=["name", "default_shift", "holiday_list"], limit=0)
+		shifts = effective_shifts(all_rows)
+		holidays = effective_holiday_lists(all_rows)
+
+		result = get_employees(shift=NOT_ASSIGNED, page_length=10000)
+		self.assertEqual(result["total"], sum(1 for v in shifts.values() if v[0] is None))
+		self.assertTrue(all(r["shift"] is None for r in result["employees"]))
+
+		result = get_employees(holiday_list=NOT_ASSIGNED, page_length=10000)
+		self.assertEqual(result["total"], sum(1 for v in holidays.values() if v is None))
+		self.assertTrue(all(r["holiday_list"] is None for r in result["employees"]))
+
+	def test_start_beyond_total(self):
+		total = get_employees()["total"]
+		result = get_employees(start=total + 10)
+		self.assertEqual(result["employees"], [])
+		self.assertEqual(result["total"], total)
+
+	def test_rows_have_all_spec_keys(self):
+		expected = {
+			"name", "company", "employee_name", "gender", "date_of_birth", "date_of_joining",
+			"status", "designation", "department", "employment_type", "employee_category",
+			"custom_farm", "custom_business_unit", "branch", "holiday_list", "shift",
+			"shift_is_default", "national_id", "tax_id", "sha_no", "nssf_no",
+			"relieving_date", "reason_for_exit",
+		}  # fmt: skip
+		row = get_employees()["employees"][0]
+		self.assertTrue(expected <= set(row), expected - set(row))
+		self.assertNotIn("default_shift", row)
+
+
+class IntegrationTestEmployeesCompanyScoping(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("pkiarie@karenroses.com")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_restricted_user_sees_only_their_company(self):
+		result = get_employees()
+		self.assertEqual(result["total"], frappe.db.count("Employee", {"company": "Karen Roses"}))
+		self.assertTrue(all(r["company"] == "Karen Roses" for r in result["employees"]))
+
+	def test_restricted_user_requesting_other_company_gets_nothing(self):
+		self.assertEqual(get_employees(company="Kaitet Ltd.")["total"], 0)
+
+	def test_restricted_user_options_scoped(self):
+		options = get_employee_filter_options()
+		self.assertEqual(options["companies"], ["Karen Roses"])
+		employees = frappe.get_all(
+			"Employee",
+			filters={"company": "Karen Roses"},
+			fields=["name", "branch", "designation", "default_shift", "holiday_list"],
+			limit=0,
+		)
+		used = {
+			"branches": {e.branch for e in employees},
+			"designations": {e.designation for e in employees},
+			"shifts": {v[0] for v in effective_shifts(employees).values()},
+		}
+		for key, allowed in used.items():
+			for value in options[key]:
+				self.assertIn(value, allowed, key)

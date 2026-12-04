@@ -3,6 +3,12 @@
 import frappe
 from frappe.utils import getdate
 
+from upande_hr.api.hr_dashboard import (
+	STATUS_OPTIONS,
+	_company_conditions,
+	check_hr_manager,
+)
+
 NOT_ASSIGNED = "__not_assigned__"
 
 
@@ -89,3 +95,137 @@ def effective_holiday_lists(employees):
 			current[row.assigned_to] = row.holiday_list
 
 	return {e["name"]: current.get(e["name"]) or e.get("holiday_list") or None for e in employees}
+
+
+ROW_FIELDS = [
+	"name",
+	"company",
+	"employee_name",
+	"gender",
+	"date_of_birth",
+	"date_of_joining",
+	"status",
+	"designation",
+	"department",
+	"employment_type",
+	"employee_category",
+	"custom_farm",
+	"custom_business_unit",
+	"branch",
+	"national_id",
+	"tax_id",
+	"sha_no",
+	"nssf_no",
+	"relieving_date",
+	"reason_for_exit",
+]
+SEARCH_FIELDS = ["name", "employee_number", "employee_name", "national_id"]
+OPTION_FIELDS = {
+	"designations": "designation",
+	"departments": "department",
+	"employment_types": "employment_type",
+	"units": "custom_farm",
+	"branches": "branch",
+}
+
+
+def _like_term(search):
+	escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+	return f"%{escaped}%"
+
+
+def _scoped_employees(filters, or_filters=None):
+	"""Employees visible to this user (permissions + company scoping), with the
+	effective shift/holiday list resolved onto each row."""
+	rows = frappe.get_list(
+		"Employee",
+		filters=filters,
+		or_filters=or_filters,
+		fields=ROW_FIELDS + ["default_shift", "holiday_list"],
+		limit=0,
+	)
+	shifts = effective_shifts(rows)
+	holiday_lists = effective_holiday_lists(rows)
+	for row in rows:
+		row["shift"], row["shift_is_default"] = shifts[row["name"]]
+		row["holiday_list"] = holiday_lists[row["name"]]
+		del row["default_shift"]
+	return rows
+
+
+def _matches(value, wanted):
+	if wanted == NOT_ASSIGNED:
+		return value is None
+	return value == wanted
+
+
+@frappe.whitelist()
+def get_employees(
+	company=None,
+	status=None,
+	designation=None,
+	department=None,
+	employment_type=None,
+	unit=None,
+	branch=None,
+	shift=None,
+	holiday_list=None,
+	search=None,
+	start=0,
+	page_length=50,
+):
+	check_hr_manager()
+	start = int(start)
+	page_length = int(page_length)
+
+	filters = _company_conditions([], company)
+	for fieldname, value in (
+		("status", status),
+		("designation", designation),
+		("department", department),
+		("employment_type", employment_type),
+		("custom_farm", unit),
+		("branch", branch),
+	):
+		if value:
+			filters.append([fieldname, "=", value])
+
+	or_filters = None
+	if search:
+		term = _like_term(search)
+		or_filters = [[f, "like", term] for f in SEARCH_FIELDS]
+
+	rows = _scoped_employees(filters, or_filters)
+	if shift:
+		rows = [r for r in rows if _matches(r["shift"], shift)]
+	if holiday_list:
+		rows = [r for r in rows if _matches(r["holiday_list"], holiday_list)]
+
+	rows.sort(key=lambda r: ((r["employee_name"] or "").casefold(), r["name"]))
+	cards = {
+		"total": len(rows),
+		"male": sum(1 for r in rows if r["gender"] == "Male"),
+		"female": sum(1 for r in rows if r["gender"] == "Female"),
+	}
+	return {
+		"employees": rows[start : start + page_length],
+		"total": len(rows),
+		"cards": cards,
+	}
+
+
+@frappe.whitelist()
+def get_employee_filter_options():
+	check_hr_manager()
+	rows = _scoped_employees(_company_conditions([], None))
+
+	def distinct(fieldname):
+		return sorted({r[fieldname] for r in rows if r.get(fieldname)})
+
+	options = {"companies": distinct("company"), "statuses": STATUS_OPTIONS}
+	for key, fieldname in OPTION_FIELDS.items():
+		options[key] = distinct(fieldname)
+	options["shifts"] = distinct("shift")
+	options["holiday_lists"] = distinct("holiday_list")
+	options["not_assigned"] = NOT_ASSIGNED
+	return options
