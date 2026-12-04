@@ -15,6 +15,18 @@
     <div class="topbar__divider"></div>
     <div class="topbar__product">HR Dashboard<small>Upande HR</small></div>
   </a>
+{% endraw %}
+{% if is_hr_manager %}
+<nav class="topbar__nav" id="dash-nav">
+  <a data-nav="overview" href="#overview">Overview</a>
+  <a data-nav="employees" href="#employees">Employees</a>
+  <a data-nav="leave" href="#leave">Leave</a>
+  <a data-nav="attendance" href="#attendance">Shift &amp; Attendance</a>
+  <a data-nav="recruitment" href="#recruitment">Recruitment</a>
+  <a data-nav="tenure" href="#tenure">Tenure</a>
+</nav>
+{% endif %}
+{% raw %}
   <div class="topbar__right">
     <span id="topbar-user">
 {% endraw %}{{ user_email }}{% raw %}
@@ -26,43 +38,27 @@
 {% if is_hr_manager %}
 {% raw %}
 <div class="page">
-  <div class="pagehead">
-    <div class="pagehead__eyebrow">Upande HR · Employee Roster</div>
-    <h1 class="pagehead__title">HR Dashboard</h1>
-    <p class="pagehead__sub" id="page-sub">Loading…</p>
-  </div>
-
-  <div class="kpi-grid" id="kpi-grid"></div>
-
-  <div class="filterbar">
-    <select id="filter-company"><option value="">All companies</option></select>
-    <select id="filter-department"><option value="">All departments</option></select>
-    <select id="filter-category"><option value="">All categories</option></select>
-    <select id="filter-status"><option value="">All statuses</option></select>
-    <input type="search" id="filter-search" placeholder="Search name, payroll no, national ID…">
-  </div>
-
-  <div class="card">
-    <div class="tablewrap">
-      <table class="roster">
-        <thead>
-          <tr>
-            <th>Payroll</th><th>Employee Name</th><th>Gender</th><th>Employee Category</th>
-            <th>Employment Type</th><th>Designation</th><th>Department</th><th>Unit/Division</th>
-            <th>Date of Joining</th><th>Status</th><th>Company</th><th>Shift</th><th>Week Off</th>
-            <th>National ID</th><th>Tax ID</th><th>SHA No</th><th>NSSF No</th>
-          </tr>
-        </thead>
-        <tbody id="roster-tbody"></tbody>
-      </table>
-      <div class="empty-state" id="roster-empty" style="display:none">No employees match these filters.</div>
-    </div>
-    <div class="pagination">
-      <span class="pagination__label" id="pagination-label"></span>
-      <button id="pagination-prev">← Prev</button>
-      <button id="pagination-next">Next →</button>
-    </div>
-  </div>
+  <section class="dash-section" data-section="overview" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Overview</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="employees" hidden></section>
+  <section class="dash-section" data-section="leave" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Leave</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="attendance" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Shift &amp; Attendance</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="recruitment" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Recruitment</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="tenure" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Tenure</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
 </div>
 {% endraw %}
 {% else %}
@@ -72,6 +68,9 @@
 </div>
 {% endif %}
 {% raw %}
-<script src="/assets/upande_hr/js/hr-dashboard.js"></script>
 {% endraw %}
+{% if is_hr_manager %}
+<script src="/assets/upande_hr/js/hr-dashboard.js"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-employees.js"></script>
+{% endif %}
 {% endblock %}
