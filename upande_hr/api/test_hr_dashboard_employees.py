@@ -322,15 +322,36 @@ class IntegrationTestEmployeesCompanyDependentOptions(IntegrationTestCase):
 		self.assertEqual(set(options["units"]), {e.custom_farm for e in employees if e.custom_farm})
 		self.assertGreater(len(options["companies"]), 1)
 
-	def test_company_does_not_scope_other_lists(self):
+	def test_company_scopes_all_dependent_lists(self):
 		frappe.set_user("teddy@upande.com")
-		scoped = get_employee_filter_options(company="Karen Roses")
+		options = get_employee_filter_options(company="Karen Roses")
+		employees = frappe.get_all(
+			"Employee",
+			filters={"company": "Karen Roses"},
+			fields=[
+				"name", "department", "custom_farm", "designation", "branch", "default_shift", "holiday_list",
+			],
+			limit=0,
+		)  # fmt: skip
+		for key, field in (
+			("departments", "department"),
+			("units", "custom_farm"),
+			("designations", "designation"),
+			("branches", "branch"),
+		):
+			self.assertEqual(set(options[key]), {e[field] for e in employees if e[field]}, key)
+		self.assertEqual(
+			set(options["shifts"]), {v[0] for v in effective_shifts(employees).values() if v[0]}
+		)
+		self.assertEqual(
+			set(options["holiday_lists"]), {v for v in effective_holiday_lists(employees).values() if v}
+		)
 		unscoped = get_employee_filter_options()
-		for key in ("designations", "branches", "shifts", "holiday_lists"):
-			self.assertEqual(scoped[key], unscoped[key], key)
+		self.assertEqual(options["employment_types"], unscoped["employment_types"])
+		self.assertEqual(options["companies"], unscoped["companies"])
 
 	def test_restricted_user_other_company_gets_empty_departments_and_units(self):
 		frappe.set_user("pkiarie@karenroses.com")
 		options = get_employee_filter_options(company="Kaitet Ltd.")
-		self.assertEqual(options["departments"], [])
-		self.assertEqual(options["units"], [])
+		for key in ("departments", "units", "designations", "branches", "shifts", "holiday_lists"):
+			self.assertEqual(options[key], [], key)

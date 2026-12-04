@@ -127,6 +127,9 @@
 		}
 	}
 
+	var OPTIONS_ERROR = "Could not load filter options. Please refresh and try again.";
+	var SCOPED_SELECTS = ["department", "unit", "designation", "branch", "shift"];
+
 	function clearFilters() {
 		["company", "status", "designation", "department", "employmentType", "unit", "branch", "shift"].forEach(function (k) {
 			els[k].value = "";
@@ -134,11 +137,31 @@
 		els.holiday.value = "";
 		state.holidayApplied = "";
 		els.search.value = "";
-		refreshScopedOptions().then(reload);
+		refreshScopedOptions().then(function (ok) {
+			if (!ok) {
+				// Lists may still be scoped to the old company: don't filter data to nothing.
+				SCOPED_SELECTS.forEach(function (k) { els[k].value = ""; });
+				els.holiday.value = "";
+				state.holidayApplied = "";
+			}
+			reload();
+		});
 	}
 
-	// Repopulate only the company-dependent selects (Department, Unit/Division).
-	// Resolves once handled (success or failure) so callers reload data exactly once.
+	function populateHolidayLists(names) {
+		state.holidayLists = (names || []).slice();
+		els.holidayOptions.innerHTML = "";
+		[NOT_ASSIGNED_LABEL].concat(state.holidayLists).forEach(function (name) {
+			var opt = document.createElement("option");
+			opt.value = name;
+			els.holidayOptions.appendChild(opt);
+		});
+		state.holidayLists.push(NOT_ASSIGNED_LABEL);
+	}
+
+	// Repopulate the company-dependent filters (Department, Unit/Division, Designation,
+	// Branch, Shift, Holiday List). Resolves true when applied, false on failure or when
+	// superseded by a newer request.
 	function refreshScopedOptions() {
 		var id = ++state.optionsRequestId;
 		var company = els.company.value;
@@ -148,9 +171,23 @@
 				o = o || {};
 				H.populateSelect(els.department, o.departments, "All Departments");
 				H.populateSelect(els.unit, o.units, "All Units/Divisions");
+				H.populateSelect(els.designation, o.designations, "All Designations");
+				H.populateSelect(els.branch, o.branches, "All Branches");
+				H.populateSelect(els.shift, o.shifts, "All Shifts", state.notAssigned);
+				populateHolidayLists(o.holiday_lists);
+				if (state.holidayApplied !== "" && state.holidayLists.indexOf(state.holidayApplied) === -1) {
+					els.holiday.value = "";
+					state.holidayApplied = "";
+				}
 				return true;
 			})
-			.catch(function () { return false; /* keep current lists */ });
+			.catch(function () {
+				if (id === state.optionsRequestId) {
+					state.optionsFailed = true; // keeps the error subtitle through the following reload
+					setSubtitle(OPTIONS_ERROR, true);
+				}
+				return false; // keep current lists
+			});
 	}
 
 	function onCompanyChange() {
@@ -163,8 +200,7 @@
 	function loadOptions() {
 		return H.apiCall("hr_dashboard_employees.get_employee_filter_options").then(function (o) {
 			o = o || {};
-			var na = o.not_assigned || H.NOT_ASSIGNED;
-			state.notAssigned = na;
+			state.notAssigned = o.not_assigned || H.NOT_ASSIGNED;
 			H.populateSelect(els.company, o.companies, "All Companies");
 			H.populateSelect(els.status, o.statuses, "All Statuses");
 			H.populateSelect(els.designation, o.designations, "All Designations");
@@ -172,18 +208,8 @@
 			H.populateSelect(els.employmentType, o.employment_types, "All Employment Types");
 			H.populateSelect(els.unit, o.units, "All Units/Divisions");
 			H.populateSelect(els.branch, o.branches, "All Branches");
-			H.populateSelect(els.shift, o.shifts, "All Shifts", na);
-			state.holidayLists = o.holiday_lists || [];
-			els.holidayOptions.innerHTML = "";
-			var notAssigned = document.createElement("option");
-			notAssigned.value = NOT_ASSIGNED_LABEL;
-			els.holidayOptions.appendChild(notAssigned);
-			state.holidayLists.forEach(function (name) {
-				var opt = document.createElement("option");
-				opt.value = name;
-				els.holidayOptions.appendChild(opt);
-			});
-			state.holidayLists.push(NOT_ASSIGNED_LABEL);
+			H.populateSelect(els.shift, o.shifts, "All Shifts", state.notAssigned);
+			populateHolidayLists(o.holiday_lists);
 		});
 	}
 
@@ -221,7 +247,7 @@
 			})
 			.catch(function () {
 				state.optionsFailed = true;
-				setSubtitle("Could not load filter options. Please refresh and try again.", true);
+				setSubtitle(OPTIONS_ERROR, true);
 			})
 			.then(reload);
 	}
