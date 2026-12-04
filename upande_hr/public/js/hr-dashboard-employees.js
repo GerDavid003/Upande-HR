@@ -1,10 +1,192 @@
-// Stub: Task 4 replaces this with the Employees section.
 (function () {
 	"use strict";
 	if (!window.HRDash) return;
-	window.HRDash.registerSection("employees", {
-		init: function (root) {
-			root.innerHTML = '<div class="card"><div class="empty-state">Loading…</div></div>';
-		},
-	});
+	var H = window.HRDash;
+	var PAGE_LENGTH = 50;
+	var DEFAULT_SUBTITLE = "Full employee roster across your companies";
+
+	var els = {};
+	var state = { start: 0, total: 0, holidayLists: [], requestId: 0 };
+
+	function $(id) { return document.getElementById(id); }
+
+	function pct(part, total) {
+		return total ? Math.round((part / total) * 100) + "% of total" : "0% of total";
+	}
+
+	function setSubtitle(text, isError) {
+		els.subtitle.textContent = text;
+		els.subtitle.classList.toggle("is-error", !!isError);
+	}
+
+	function params() {
+		return {
+			company: els.company.value,
+			status: els.status.value,
+			designation: els.designation.value,
+			department: els.department.value,
+			employment_type: els.employmentType.value,
+			unit: els.unit.value,
+			branch: els.branch.value,
+			shift: els.shift.value,
+			holiday_list: els.holiday.value.trim(),
+			search: els.search.value.trim(),
+			start: state.start,
+			page_length: PAGE_LENGTH,
+		};
+	}
+
+	function link(name, label) {
+		return '<a class="rowlink" href="/app/employee/' + encodeURIComponent(name) +
+			'" target="_blank" rel="noopener">' + H.dash(label) + "</a>";
+	}
+
+	function rowHtml(r) {
+		var shift = r.shift ? H.esc(r.shift) + (r.shift_is_default ? " (default)" : "") : "–";
+		var cells = [
+			link(r.name, r.name),
+			link(r.name, r.employee_name),
+			H.dash(r.company),
+			H.dash(r.gender),
+			H.formatDate(r.date_of_birth),
+			H.formatDate(r.date_of_joining),
+			r.status ? H.statusPill(r.status) : "–",
+			H.dash(r.designation),
+			H.dash(r.department),
+			H.dash(r.employment_type),
+			H.dash(r.employee_category),
+			H.dash(r.custom_farm),
+			H.dash(r.custom_business_unit),
+			H.dash(r.branch),
+			H.dash(r.holiday_list),
+			shift,
+			H.dash(r.national_id),
+			H.dash(r.tax_id),
+			H.dash(r.sha_no),
+			H.dash(r.nssf_no),
+			H.formatDate(r.relieving_date),
+			H.dash(r.reason_for_exit),
+		];
+		return "<tr>" + cells.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>";
+	}
+
+	function render(data) {
+		var rows = data.employees || [];
+		var cards = data.cards || { total: 0, male: 0, female: 0 };
+		state.total = data.total || 0;
+		els.total.textContent = cards.total;
+		els.male.textContent = cards.male;
+		els.female.textContent = cards.female;
+		els.malePct.textContent = pct(cards.male, cards.total);
+		els.femalePct.textContent = pct(cards.female, cards.total);
+		els.body.innerHTML = rows.map(rowHtml).join("");
+		els.empty.hidden = rows.length > 0;
+
+		var first = rows.length ? state.start + 1 : 0;
+		var last = state.start + rows.length;
+		els.pageLabel.textContent = rows.length ? first + "–" + last + " of " + state.total : "0 of 0";
+		els.prev.disabled = state.start <= 0;
+		els.next.disabled = last >= state.total;
+	}
+
+	function load() {
+		var id = ++state.requestId;
+		H.apiCall("hr_dashboard_employees.get_employees", params())
+			.then(function (data) {
+				if (id !== state.requestId) return; // stale response
+				setSubtitle(DEFAULT_SUBTITLE, false);
+				render(data || {});
+			})
+			.catch(function () {
+				if (id !== state.requestId) return;
+				setSubtitle("Could not load employees. Please refresh and try again.", true);
+			});
+	}
+
+	function reload() {
+		state.start = 0;
+		load();
+	}
+
+	function applyHolidayList() {
+		var value = els.holiday.value.trim();
+		if (value === "" || state.holidayLists.indexOf(value) !== -1) reload();
+	}
+
+	function clearFilters() {
+		["company", "status", "designation", "department", "employmentType", "unit", "branch", "shift"].forEach(function (k) {
+			els[k].value = "";
+		});
+		els.holiday.value = "";
+		els.search.value = "";
+		reload();
+	}
+
+	function loadOptions() {
+		return H.apiCall("hr_dashboard_employees.get_employee_filter_options").then(function (o) {
+			o = o || {};
+			var na = o.not_assigned || H.NOT_ASSIGNED;
+			H.populateSelect(els.company, o.companies, "All Companies");
+			H.populateSelect(els.status, o.statuses, "All Statuses");
+			H.populateSelect(els.designation, o.designations, "All Designations");
+			H.populateSelect(els.department, o.departments, "All Departments");
+			H.populateSelect(els.employmentType, o.employment_types, "All Employment Types");
+			H.populateSelect(els.unit, o.units, "All Units/Divisions");
+			H.populateSelect(els.branch, o.branches, "All Branches");
+			H.populateSelect(els.shift, o.shifts, "All Shifts", na);
+			state.holidayLists = o.holiday_lists || [];
+			els.holidayOptions.innerHTML = "";
+			var notAssigned = document.createElement("option");
+			notAssigned.value = na;
+			notAssigned.label = "Not assigned";
+			els.holidayOptions.appendChild(notAssigned);
+			state.holidayLists.forEach(function (name) {
+				var opt = document.createElement("option");
+				opt.value = name;
+				els.holidayOptions.appendChild(opt);
+			});
+			state.holidayLists.push(na);
+		});
+	}
+
+	function init() {
+		els = {
+			subtitle: $("emp-subtitle"),
+			total: $("emp-card-total"), male: $("emp-card-male"), female: $("emp-card-female"),
+			malePct: $("emp-card-male-pct"), femalePct: $("emp-card-female-pct"),
+			search: $("emp-search"), company: $("emp-company"), status: $("emp-status"),
+			designation: $("emp-designation"), department: $("emp-department"),
+			employmentType: $("emp-employment-type"), unit: $("emp-unit"), branch: $("emp-branch"),
+			shift: $("emp-shift"), holiday: $("emp-holiday-list"), holidayOptions: $("emp-holiday-list-options"),
+			clear: $("emp-clear"), body: $("emp-body"), empty: $("emp-empty"),
+			prev: $("emp-prev"), next: $("emp-next"), pageLabel: $("emp-page-label"),
+		};
+
+		["company", "status", "designation", "department", "employmentType", "unit", "branch", "shift"].forEach(function (k) {
+			els[k].addEventListener("change", reload);
+		});
+		els.search.addEventListener("input", H.debounce(reload, 300));
+		els.holiday.addEventListener("change", applyHolidayList);
+		els.clear.addEventListener("click", clearFilters);
+		els.prev.addEventListener("click", function () {
+			state.start = Math.max(0, state.start - PAGE_LENGTH);
+			load();
+		});
+		els.next.addEventListener("click", function () {
+			state.start += PAGE_LENGTH;
+			load();
+		});
+
+		loadOptions()
+			.then(function () {
+				els.status.value = "Active";
+				if (els.status.value !== "Active") els.status.value = "";
+			})
+			.catch(function () {
+				setSubtitle("Could not load filter options. Please refresh and try again.", true);
+			})
+			.then(reload);
+	}
+
+	H.registerSection("employees", { init: init });
 })();

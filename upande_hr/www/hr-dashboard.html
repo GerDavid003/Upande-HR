@@ -42,7 +42,69 @@
     <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Overview</h1></div>
     <div class="card"><div class="empty-state">Coming soon</div></div>
   </section>
-  <section class="dash-section" data-section="employees" hidden></section>
+  <section class="dash-section" data-section="employees" hidden>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Employees</h1>
+      <div class="pagehead__sub" id="emp-subtitle">Full employee roster across your companies</div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi__label">Total Employees</div><div class="kpi__value" id="emp-card-total">–</div><div class="kpi__unit">matching filters</div></div>
+      <div class="kpi"><div class="kpi__label">Male</div><div class="kpi__value" id="emp-card-male">–</div><div class="kpi__unit" id="emp-card-male-pct">0% of total</div></div>
+      <div class="kpi"><div class="kpi__label">Female</div><div class="kpi__value" id="emp-card-female">–</div><div class="kpi__unit" id="emp-card-female-pct">0% of total</div></div>
+    </div>
+    <div class="filterbar" id="emp-filters">
+      <input type="search" id="emp-search" placeholder="Search name or ID…" aria-label="Search employees">
+      <select id="emp-company" aria-label="Company"></select>
+      <select id="emp-status" aria-label="Status"></select>
+      <select id="emp-designation" aria-label="Designation"></select>
+      <select id="emp-department" aria-label="Department"></select>
+      <select id="emp-employment-type" aria-label="Employment Type"></select>
+      <select id="emp-unit" aria-label="Unit/Division"></select>
+      <select id="emp-branch" aria-label="Branch"></select>
+      <select id="emp-shift" aria-label="Shift"></select>
+      <input type="text" id="emp-holiday-list" list="emp-holiday-list-options" placeholder="Holiday List" aria-label="Holiday List" autocomplete="off">
+      <datalist id="emp-holiday-list-options"></datalist>
+      <button type="button" class="pillbtn" id="emp-clear">Clear</button>
+    </div>
+    <div class="card">
+      <div class="tablewrap">
+        <table class="roster roster--employees">
+          <thead><tr>
+            <th>Employee ID</th>
+            <th>Full Name</th>
+            <th>Company</th>
+            <th>Gender</th>
+            <th>Date of Birth</th>
+            <th>Date of Joining</th>
+            <th>Status</th>
+            <th>Designation</th>
+            <th>Department</th>
+            <th>Employment Type</th>
+            <th>Employee Category</th>
+            <th>Unit/Division</th>
+            <th>Business Unit</th>
+            <th>Branch</th>
+            <th>Holiday List</th>
+            <th>Shift</th>
+            <th>National ID</th>
+            <th>KRA PIN</th>
+            <th>SHA No</th>
+            <th>NSSF No</th>
+            <th>Relieving Date</th>
+            <th>Reason for Exit</th>
+          </tr></thead>
+          <tbody id="emp-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="emp-empty" hidden>No employees match the current filters.</div>
+      <div class="pagination">
+        <button type="button" id="emp-prev">Previous</button>
+        <span class="pagination__label" id="emp-page-label"></span>
+        <button type="button" id="emp-next">Next</button>
+      </div>
+    </div>
+  </section>
   <section class="dash-section" data-section="leave" hidden>
     <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Leave</h1></div>
     <div class="card"><div class="empty-state">Coming soon</div></div>
