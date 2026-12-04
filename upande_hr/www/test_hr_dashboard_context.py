@@ -24,6 +24,7 @@ class IntegrationTestHRDashboardContext(IntegrationTestCase):
 		self.assertEqual(context.user_email, "teddy@upande.com")
 		self.assertEqual(context.no_cache, 1)
 		self.assertFalse(context.show_sidebar)
+		self.assertTrue(context.asset_version)
 
 	def test_non_hr_manager_context_flags_denied(self):
 		user = frappe.get_doc(

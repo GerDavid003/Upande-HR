@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 {% endraw %}
-<link rel="stylesheet" href="/assets/upande_hr/css/hr-dashboard.css">
+<link rel="stylesheet" href="/assets/upande_hr/css/hr-dashboard.css?v={{ asset_version }}">
 {% raw %}
 <div class="topbar">
   <a class="topbar__brand" href="/app" title="Back to desk">
@@ -132,7 +132,7 @@
 {% raw %}
 {% endraw %}
 {% if is_hr_manager %}
-<script src="/assets/upande_hr/js/hr-dashboard.js"></script>
-<script src="/assets/upande_hr/js/hr-dashboard-employees.js"></script>
+<script src="/assets/upande_hr/js/hr-dashboard.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-employees.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}
