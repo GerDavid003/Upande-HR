@@ -120,7 +120,7 @@ class IntegrationTestEffectiveResolvers(IntegrationTestCase):
 		self.assertEqual(effective_holiday_lists([row])[row.name], row.holiday_list)
 
 	def _employee_without_assignments_and_a_list(self):
-		"""Employee with no Holiday List Assignment at all, plus any Holiday List."""
+		"""Employee with no Holiday List Assignment at all, plus a Holiday List covering today."""
 		assigned = set(
 			frappe.get_all("Holiday List Assignment", pluck="assigned_to")
 		)
@@ -128,9 +128,18 @@ class IntegrationTestEffectiveResolvers(IntegrationTestCase):
 			"Employee", fields=["name", "default_shift", "holiday_list"], limit=500
 		)
 		row = next((c for c in candidates if c.name not in assigned), None)
-		holiday_list = frappe.db.get_value(
-			"Holiday List", {"name": ["!=", (row.holiday_list if row else None) or ""]}, "name"
+		# Must cover today, so only the docstatus filter can exclude it.
+		covering = frappe.get_all(
+			"Holiday List",
+			filters=[
+				["from_date", "<=", getdate()],
+				["name", "!=", (row.holiday_list if row else None) or ""],
+			],
+			or_filters=[["to_date", "is", "not set"], ["to_date", ">=", getdate()]],
+			pluck="name",
+			limit=1,
 		)
+		holiday_list = covering[0] if covering else None
 		if not row or not holiday_list:
 			self.skipTest("no suitable Employee/Holiday List in site data")
 		return row, holiday_list
