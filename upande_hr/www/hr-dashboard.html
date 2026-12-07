@@ -120,8 +120,8 @@
       <select id="lb-unit" aria-label="Farm"></select>
       <select id="lb-department" aria-label="Department"></select>
       <select id="lb-leave-type" aria-label="Leave Type"></select>
-      <label class="datefield">From <input type="date" id="lb-from" aria-label="From date"></label>
-      <label class="datefield">To <input type="date" id="lb-to" aria-label="To date"></label>
+      <label class="datefield">From <input type="text" id="lb-from" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="From date (dd-mm-yyyy)"></label>
+      <label class="datefield">To <input type="text" id="lb-to" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="To date (dd-mm-yyyy)"></label>
       <label class="checkfield"><input type="checkbox" id="lb-negative"> Negative balances only</label>
       <button type="button" class="pillbtn" id="lb-clear">Clear</button>
       <button type="button" class="pillbtn" id="lb-export">Export to Excel</button>

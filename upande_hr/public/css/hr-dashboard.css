@@ -116,7 +116,7 @@ table.roster--employees thead th:nth-child(1),table.roster--employees thead th:n
 
 /* LEAVE BALANCES */
 .datefield{display:inline-flex;align-items:center;gap:8px;font:500 12px var(--sans);color:var(--ink-mute)}
-.datefield input[type=date]{font:500 13px var(--sans);color:var(--ink);background:var(--surface-2);border:1px solid var(--hairline);border-radius:999px;padding:9px 16px;box-shadow:var(--shadow-card)}
+.datefield input[type=text]{width:120px;font:500 13px var(--sans);color:var(--ink);background:var(--surface-2);border:1px solid var(--hairline);border-radius:999px;padding:9px 16px;box-shadow:var(--shadow-card)}
 .checkfield{display:inline-flex;align-items:center;gap:8px;font:500 13px var(--sans);color:var(--ink-3);cursor:pointer}
 .filter-message{color:var(--danger);font:500 13px var(--sans);margin:-8px 0 16px 4px}
 .filter-message[hidden]{display:none}

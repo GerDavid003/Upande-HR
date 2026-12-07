@@ -5,6 +5,8 @@
 	var PAGE_LENGTH = 50;
 	var DEFAULT_LEAVE_TYPE = "Annual Leave";
 	var DEFAULT_SUBTITLE = "Leave balances per employee and leave type for the selected period";
+	var DATE_FORMAT_ERROR = "Enter dates as dd-mm-yyyy";
+	var RANGE_ERROR = "From date cannot be after To date.";
 	var OPTIONS_ERROR = "Could not load filter options. Please refresh and try again.";
 	var API = "/api/method/upande_hr.api.hr_dashboard_leave_balances.";
 
@@ -29,8 +31,8 @@
 
 	function filterParams() {
 		return {
-			from_date: els.from.value,
-			to_date: els.to.value,
+			from_date: isoValue(els.from),
+			to_date: isoValue(els.to),
 			company: els.company.value,
 			unit: els.unit.value,
 			department: els.department.value,
@@ -58,10 +60,34 @@
 			.then(function (body) { return body.message; });
 	}
 
+	// ISO value of a dd-mm-yyyy text input ("" when empty or invalid).
+	function isoValue(input) {
+		return H.parseDate(input.value) || "";
+	}
+
+	function showDate(input, iso) {
+		input.value = iso ? H.formatDate(iso) : "";
+	}
+
 	function datesValid() {
-		var bad = !!(els.from.value && els.to.value && els.from.value > els.to.value);
+		var fromText = els.from.value.trim(), toText = els.to.value.trim();
+		var from = isoValue(els.from), to = isoValue(els.to);
+		if ((fromText && !from) || (toText && !to)) {
+			els.dateError.textContent = DATE_FORMAT_ERROR;
+			els.dateError.hidden = false;
+			return false;
+		}
+		var bad = !!(from && to && from > to);
+		els.dateError.textContent = RANGE_ERROR;
 		els.dateError.hidden = !bad;
 		return !bad;
+	}
+
+	// Normalise a valid typed date (e.g. 7/1/2026 -> 07-01-2026), then reload.
+	function onDateChange(e) {
+		var iso = H.parseDate(e.target.value);
+		if (iso) showDate(e.target, iso);
+		reload();
 	}
 
 	function rowHtml(r) {
@@ -167,8 +193,8 @@
 		els.unit.value = "";
 		els.department.value = "";
 		selectLeaveType(DEFAULT_LEAVE_TYPE);
-		els.from.value = state.defaultFrom;
-		els.to.value = state.defaultTo;
+		showDate(els.from, state.defaultFrom);
+		showDate(els.to, state.defaultTo);
 		els.negative.checked = false;
 		refreshScopedOptions().then(function (ok) {
 			if (!ok) {
@@ -191,13 +217,13 @@
 		state.lastFocus = document.activeElement;
 		els.drawerTitle.textContent = name || employee;
 		els.drawerLink.href = "/app/employee/" + encodeURIComponent(employee);
-		els.drawerPeriod.textContent = els.from.value + " to " + els.to.value;
+		els.drawerPeriod.textContent = H.formatDate(isoValue(els.from)) + " to " + H.formatDate(isoValue(els.to));
 		els.drawerBody.innerHTML = "";
 		els.drawerEmpty.hidden = true;
 		els.backdrop.hidden = false;
 		els.drawerClose.focus();
 		H.apiCall("hr_dashboard_leave_balances.get_leave_applications", {
-			employee: employee, from_date: els.from.value, to_date: els.to.value,
+			employee: employee, from_date: isoValue(els.from), to_date: isoValue(els.to),
 		}).then(function (data) {
 			if (id !== state.drillRequestId) return;
 			var apps = (data && data.applications) || [];
@@ -235,8 +261,14 @@
 			drawerClose: $("lb-hrd-drawer-close"),
 		};
 
-		["unit", "department", "leaveType", "from", "to", "negative"].forEach(function (k) {
+		["unit", "department", "leaveType", "negative"].forEach(function (k) {
 			els[k].addEventListener("change", reload);
+		});
+		["from", "to"].forEach(function (k) {
+			els[k].addEventListener("change", onDateChange);
+			els[k].addEventListener("keydown", function (e) {
+				if (e.key === "Enter") { e.preventDefault(); onDateChange({ target: els[k] }); }
+			});
 		});
 		els.company.addEventListener("change", onCompanyChange);
 		els.search.addEventListener("input", H.debounce(reload, 300));
@@ -270,8 +302,8 @@
 				selectLeaveType(DEFAULT_LEAVE_TYPE);
 				state.defaultFrom = o.default_from_date || "";
 				state.defaultTo = o.default_to_date || "";
-				els.from.value = state.defaultFrom;
-				els.to.value = state.defaultTo;
+				showDate(els.from, state.defaultFrom);
+				showDate(els.to, state.defaultTo);
 			})
 			.catch(function () {
 				state.optionsFailed = true;
