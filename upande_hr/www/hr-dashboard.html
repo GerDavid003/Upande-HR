@@ -20,6 +20,7 @@
 <nav class="topbar__nav" id="dash-nav">
   <a data-nav="overview" href="#overview">Overview</a>
   <a data-nav="employees" href="#employees">Employees</a>
+  <a data-nav="leave-balances" href="#leave-balances">Leave Balances</a>
   <a data-nav="leave" href="#leave">Leave</a>
   <a data-nav="attendance" href="#attendance">Shift &amp; Attendance</a>
   <a data-nav="recruitment" href="#recruitment">Recruitment</a>
@@ -107,6 +108,74 @@
       </div>
     </div>
   </section>
+  <section class="dash-section" data-section="leave-balances" hidden>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Leave Balances</h1>
+      <div class="pagehead__sub" id="lb-subtitle">Leave balances per employee and leave type for the selected period</div>
+    </div>
+    <div class="filterbar" id="lb-filters">
+      <input type="search" id="lb-search" placeholder="Search name or ID…" aria-label="Search employees">
+      <select id="lb-company" aria-label="Company"></select>
+      <select id="lb-unit" aria-label="Farm"></select>
+      <select id="lb-department" aria-label="Department"></select>
+      <select id="lb-leave-type" aria-label="Leave Type"></select>
+      <label class="datefield">From <input type="date" id="lb-from" aria-label="From date"></label>
+      <label class="datefield">To <input type="date" id="lb-to" aria-label="To date"></label>
+      <label class="checkfield"><input type="checkbox" id="lb-negative"> Negative balances only</label>
+      <button type="button" class="pillbtn" id="lb-clear">Clear</button>
+      <button type="button" class="pillbtn" id="lb-export">Export to Excel</button>
+    </div>
+    <div class="filter-message" id="lb-date-error" role="alert" hidden>From date cannot be after To date.</div>
+    <div class="card">
+      <div class="tablewrap">
+        <table class="roster roster--balances">
+          <thead><tr>
+            <th>Employee ID</th>
+            <th>Full Name</th>
+            <th>Company</th>
+            <th>Farm</th>
+            <th>Department</th>
+            <th>Leave Type</th>
+            <th class="num">Opening Balance</th>
+            <th class="num">Allocated</th>
+            <th class="num">Taken</th>
+            <th class="num">Expired</th>
+            <th class="num">Closing Balance</th>
+          </tr></thead>
+          <tbody id="lb-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="lb-empty" hidden>No leave balances match the current filters.</div>
+      <div class="pagination">
+        <button type="button" id="lb-prev">Previous</button>
+        <span class="pagination__label" id="lb-page-label"></span>
+        <button type="button" id="lb-next">Next</button>
+      </div>
+    </div>
+    <div class="drawer-backdrop" id="lb-drawer-backdrop" hidden>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="lb-drawer-title">
+        <div class="drawer__head">
+          <div>
+            <h2 class="drawer__title" id="lb-drawer-title"></h2>
+            <a class="drawer__link" id="lb-drawer-link" target="_blank" rel="noopener">Open employee</a>
+            <div class="drawer__sub" id="lb-drawer-period"></div>
+          </div>
+          <button type="button" class="pillbtn" id="lb-drawer-close" aria-label="Close">Close</button>
+        </div>
+        <div class="tablewrap">
+          <table class="roster roster--drill">
+            <thead><tr>
+              <th>Application</th><th>Leave Type</th><th>From</th><th>To</th>
+              <th class="num">Total Days</th><th class="num">Days in Range</th>
+            </tr></thead>
+            <tbody id="lb-drawer-body"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="lb-drawer-empty" hidden>No approved leave applications in this period.</div>
+      </aside>
+    </div>
+  </section>
   <section class="dash-section" data-section="leave" hidden>
     <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Leave</h1></div>
     <div class="card"><div class="empty-state">Coming soon</div></div>
@@ -136,5 +205,6 @@
 {% if is_hr_manager %}
 <script src="/assets/upande_hr/js/hr-dashboard.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-employees.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-leave-balances.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}

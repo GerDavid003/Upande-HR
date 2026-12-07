@@ -3,7 +3,7 @@
 
 	var NOT_ASSIGNED = "__not_assigned__";
 	var DEFAULT_KEY = "employees";
-	var KEYS = ["overview", "employees", "leave", "attendance", "recruitment", "tenure"];
+	var KEYS = ["overview", "employees", "leave-balances", "leave", "attendance", "recruitment", "tenure"];
 	var sections = {};
 	var initialised = {};
 
