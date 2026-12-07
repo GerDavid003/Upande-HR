@@ -73,7 +73,9 @@ def days_in_range(rows, from_date, to_date):
 			row["leave_type"],
 			max(start, from_date),
 			min(end, to_date),
-			row.get("half_day"),
+			# HRMS derives half-day from the ledger's fractional days, not the application flag;
+			# get_number_of_leave_days only counts the half day if its date is in the clipped range
+			1 if flt(row["total_leave_days"]) % 1 else 0,
 			row.get("half_day_date"),
 		)
 	return result
@@ -128,12 +130,13 @@ def compute_balances(pairs, from_date, to_date):
 		leaves_taken = taken[pair][0] * -1
 		leaves_expired = flt(abs(expired.get(pair, 0.0)), PRECISION)
 		closing = allocated_leaves + opening_balance - (leaves_expired + leaves_taken)
+		# `+ 0.0` turns a negative zero into 0.0
 		balances[pair] = {
-			"opening_balance": flt(opening_balance, PRECISION),
-			"leaves_allocated": flt(allocated_leaves, PRECISION),
-			"leaves_taken": flt(leaves_taken, PRECISION),
-			"leaves_expired": leaves_expired,
-			"closing_balance": flt(closing, PRECISION),
+			"opening_balance": flt(opening_balance, PRECISION) + 0.0,
+			"leaves_allocated": flt(allocated_leaves, PRECISION) + 0.0,
+			"leaves_taken": flt(leaves_taken, PRECISION) + 0.0,
+			"leaves_expired": leaves_expired + 0.0,
+			"closing_balance": flt(closing, PRECISION) + 0.0,
 		}
 	return balances
 
