@@ -188,7 +188,7 @@ def _add_age_and_service(rows):
 	today = getdate()
 	for row in rows:
 		dob = row.get("date_of_birth")
-		row["age"] = relativedelta(today, getdate(dob)).years if dob else None
+		row["age"] = relativedelta(today, getdate(dob)).years if dob and getdate(dob) <= today else None
 		joined = row.get("date_of_joining")
 		service = None
 		if joined:

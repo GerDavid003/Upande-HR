@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from dateutil.relativedelta import relativedelta
@@ -8,6 +10,7 @@ from upande_hr.api.hr_dashboard_employees import (
 	effective_holiday_lists,
 	effective_shifts,
 	get_employee_filter_options,
+	_add_age_and_service,
 	_natural_key,
 	get_employees,
 )
@@ -450,3 +453,40 @@ class IntegrationTestEmployeesSorting(IntegrationTestCase):
 		row = next((r for r in self._rows() if not r["date_of_birth"]), None)
 		if row:
 			self.assertIsNone(row["age"])
+
+
+class TestAddAgeAndService(IntegrationTestCase):
+	TODAY = "2026-06-15"
+
+	def _compute(self, **row):
+		real_getdate = getdate
+
+		def fake(value=None):
+			return real_getdate(self.TODAY if value is None else value)
+
+		rows = [row]
+		with patch("upande_hr.api.hr_dashboard_employees.getdate", side_effect=fake):
+			_add_age_and_service(rows)
+		return rows[0]
+
+	def test_age_whole_years(self):
+		self.assertEqual(self._compute(date_of_birth="1990-06-16")["age"], 35)
+		self.assertEqual(self._compute(date_of_birth="1990-06-15")["age"], 36)
+
+	def test_future_dob_gives_none(self):
+		self.assertIsNone(self._compute(date_of_birth="2030-01-01")["age"])
+
+	def test_no_joining_date_gives_none(self):
+		self.assertIsNone(self._compute(date_of_joining=None)["years_of_service"])
+
+	def test_relieving_before_joining_gives_none(self):
+		row = self._compute(date_of_joining="2020-01-01", relieving_date="2019-01-01")
+		self.assertIsNone(row["years_of_service"])
+
+	def test_future_relieving_measured_to_today(self):
+		row = self._compute(date_of_joining="2020-01-10", relieving_date="2030-01-01")
+		self.assertEqual(row["years_of_service"], {"years": 6, "months": 5})
+
+	def test_past_relieving_measured_to_relieving_date(self):
+		row = self._compute(date_of_joining="2020-01-10", relieving_date="2022-03-09")
+		self.assertEqual(row["years_of_service"], {"years": 2, "months": 1})
