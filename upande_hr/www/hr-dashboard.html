@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 {% endraw %}
-<link rel="stylesheet" href="/assets/upande_hr/css/hr-dashboard.css">
+<link rel="stylesheet" href="/assets/upande_hr/css/hr-dashboard.css?v={{ asset_version }}">
 {% raw %}
 <div class="topbar">
   <a class="topbar__brand" href="/app" title="Back to desk">
@@ -15,6 +15,18 @@
     <div class="topbar__divider"></div>
     <div class="topbar__product">HR Dashboard<small>Upande HR</small></div>
   </a>
+{% endraw %}
+{% if is_hr_manager %}
+<nav class="topbar__nav" id="dash-nav">
+  <a data-nav="overview" href="#overview">Overview</a>
+  <a data-nav="employees" href="#employees">Employees</a>
+  <a data-nav="leave" href="#leave">Leave</a>
+  <a data-nav="attendance" href="#attendance">Shift &amp; Attendance</a>
+  <a data-nav="recruitment" href="#recruitment">Recruitment</a>
+  <a data-nav="tenure" href="#tenure">Tenure</a>
+</nav>
+{% endif %}
+{% raw %}
   <div class="topbar__right">
     <span id="topbar-user">
 {% endraw %}{{ user_email }}{% raw %}
@@ -26,43 +38,91 @@
 {% if is_hr_manager %}
 {% raw %}
 <div class="page">
-  <div class="pagehead">
-    <div class="pagehead__eyebrow">Upande HR · Employee Roster</div>
-    <h1 class="pagehead__title">HR Dashboard</h1>
-    <p class="pagehead__sub" id="page-sub">Loading…</p>
-  </div>
-
-  <div class="kpi-grid" id="kpi-grid"></div>
-
-  <div class="filterbar">
-    <select id="filter-company"><option value="">All companies</option></select>
-    <select id="filter-department"><option value="">All departments</option></select>
-    <select id="filter-category"><option value="">All categories</option></select>
-    <select id="filter-status"><option value="">All statuses</option></select>
-    <input type="search" id="filter-search" placeholder="Search name, payroll no, national ID…">
-  </div>
-
-  <div class="card">
-    <div class="tablewrap">
-      <table class="roster">
-        <thead>
-          <tr>
-            <th>Payroll</th><th>Employee Name</th><th>Gender</th><th>Employee Category</th>
-            <th>Employment Type</th><th>Designation</th><th>Department</th><th>Unit/Division</th>
-            <th>Date of Joining</th><th>Status</th><th>Company</th><th>Shift</th><th>Week Off</th>
-            <th>National ID</th><th>Tax ID</th><th>SHA No</th><th>NSSF No</th>
-          </tr>
-        </thead>
-        <tbody id="roster-tbody"></tbody>
-      </table>
-      <div class="empty-state" id="roster-empty" style="display:none">No employees match these filters.</div>
+  <section class="dash-section" data-section="overview" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Overview</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="employees" hidden>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Employees</h1>
+      <div class="pagehead__sub" id="emp-subtitle">Full employee roster across your companies</div>
     </div>
-    <div class="pagination">
-      <span class="pagination__label" id="pagination-label"></span>
-      <button id="pagination-prev">← Prev</button>
-      <button id="pagination-next">Next →</button>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi__label">Total Employees</div><div class="kpi__value" id="emp-card-total">–</div><div class="kpi__unit">matching filters</div></div>
+      <div class="kpi"><div class="kpi__label">Male</div><div class="kpi__value" id="emp-card-male">–</div><div class="kpi__unit" id="emp-card-male-pct">0% of total</div></div>
+      <div class="kpi"><div class="kpi__label">Female</div><div class="kpi__value" id="emp-card-female">–</div><div class="kpi__unit" id="emp-card-female-pct">0% of total</div></div>
     </div>
-  </div>
+    <div class="filterbar" id="emp-filters">
+      <input type="search" id="emp-search" placeholder="Search name or ID…" aria-label="Search employees">
+      <select id="emp-company" aria-label="Company"></select>
+      <select id="emp-status" aria-label="Status"></select>
+      <select id="emp-designation" aria-label="Designation"></select>
+      <select id="emp-department" aria-label="Department"></select>
+      <select id="emp-employment-type" aria-label="Employment Type"></select>
+      <select id="emp-unit" aria-label="Unit/Division"></select>
+      <select id="emp-branch" aria-label="Branch"></select>
+      <select id="emp-shift" aria-label="Shift"></select>
+      <input type="text" id="emp-holiday-list" list="emp-holiday-list-options" placeholder="Holiday List" aria-label="Holiday List" autocomplete="off">
+      <datalist id="emp-holiday-list-options"></datalist>
+      <button type="button" class="pillbtn" id="emp-clear">Clear</button>
+    </div>
+    <div class="card">
+      <div class="tablewrap">
+        <table class="roster roster--employees">
+          <thead><tr>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="employee_id">Employee ID<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="full_name">Full Name<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th>Company</th>
+            <th>Gender</th>
+            <th>Date of Birth</th>
+            <th>Age</th>
+            <th>Date of Joining</th>
+            <th>Years of Service</th>
+            <th>Status</th>
+            <th>Designation</th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="department">Department<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="employment_type">Employment Type<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th>Employee Category</th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="unit">Unit/Division<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th>Business Unit</th>
+            <th>Branch</th>
+            <th>Holiday List</th>
+            <th>Shift</th>
+            <th>National ID</th>
+            <th>KRA PIN</th>
+            <th>SHA No</th>
+            <th>NSSF No</th>
+            <th>Relieving Date</th>
+            <th>Reason for Exit</th>
+          </tr></thead>
+          <tbody id="emp-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="emp-empty" hidden>No employees match the current filters.</div>
+      <div class="pagination">
+        <button type="button" id="emp-prev">Previous</button>
+        <span class="pagination__label" id="emp-page-label"></span>
+        <button type="button" id="emp-next">Next</button>
+      </div>
+    </div>
+  </section>
+  <section class="dash-section" data-section="leave" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Leave</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="attendance" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Shift &amp; Attendance</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="recruitment" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Recruitment</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
+  <section class="dash-section" data-section="tenure" hidden>
+    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Tenure</h1></div>
+    <div class="card"><div class="empty-state">Coming soon</div></div>
+  </section>
 </div>
 {% endraw %}
 {% else %}
@@ -72,6 +132,9 @@
 </div>
 {% endif %}
 {% raw %}
-<script src="/assets/upande_hr/js/hr-dashboard.js"></script>
 {% endraw %}
+{% if is_hr_manager %}
+<script src="/assets/upande_hr/js/hr-dashboard.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-employees.js?v={{ asset_version }}"></script>
+{% endif %}
 {% endblock %}
