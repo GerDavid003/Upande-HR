@@ -1,5 +1,6 @@
 import frappe
 from frappe.tests import IntegrationTestCase
+from dateutil.relativedelta import relativedelta
 from frappe.utils import getdate
 
 from upande_hr.api.hr_dashboard_employees import (
@@ -7,6 +8,7 @@ from upande_hr.api.hr_dashboard_employees import (
 	effective_holiday_lists,
 	effective_shifts,
 	get_employee_filter_options,
+	_natural_key,
 	get_employees,
 )
 
@@ -355,3 +357,96 @@ class IntegrationTestEmployeesCompanyDependentOptions(IntegrationTestCase):
 		options = get_employee_filter_options(company="Kaitet Ltd.")
 		for key in ("departments", "units", "designations", "branches", "shifts", "holiday_lists"):
 			self.assertEqual(options[key], [], key)
+
+
+SORT_KEYS = {
+	"employee_id": "name",
+	"full_name": "employee_name",
+	"department": "department",
+	"employment_type": "employment_type",
+	"unit": "custom_farm",
+}
+
+
+class IntegrationTestEmployeesSorting(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("teddy@upande.com")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def _rows(self, **kw):
+		return get_employees(status=None, page_length=500, **kw)["employees"]
+
+	def test_sort_each_key_both_directions(self):
+		for key, field in SORT_KEYS.items():
+			for order in ("asc", "desc"):
+				rows = self._rows(sort_by=key, sort_order=order)
+				values = [r[field] for r in rows]
+				filled = [v for v in values if v]
+				self.assertEqual(
+					filled,
+					sorted(filled, key=_natural_key, reverse=(order == "desc")),
+					(key, order),
+				)
+				# empties come after every non-empty value
+				self.assertEqual(values, filled + [v for v in values if not v], (key, order))
+
+	def test_natural_key_orders_digit_runs_numerically(self):
+		self.assertLess(_natural_key("9"), _natural_key("10"))
+		self.assertLess(_natural_key("400408"), _natural_key("1000001"))
+		self.assertEqual(_natural_key("abc"), _natural_key("ABC"))
+
+	def test_sort_spans_pages(self):
+		first = get_employees(status=None, sort_by="employee_id", sort_order="desc", start=0)
+		second = get_employees(status=None, sort_by="employee_id", sort_order="desc", start=50)
+		if not second["employees"]:
+			self.skipTest("fewer than 51 employees")
+		self.assertGreaterEqual(
+			_natural_key(first["employees"][0]["name"]), _natural_key(second["employees"][0]["name"])
+		)
+
+	def test_unknown_sort_falls_back_to_full_name(self):
+		bogus = [r["name"] for r in self._rows(sort_by="bogus")]
+		default = [r["name"] for r in self._rows()]
+		explicit = [r["name"] for r in self._rows(sort_by="full_name", sort_order="asc")]
+		self.assertEqual(bogus, default)
+		self.assertEqual(default, explicit)
+
+	def test_age_and_years_of_service(self):
+		today = getdate()
+		rows = self._rows()
+		current = next(
+			(
+				r
+				for r in rows
+				if r["date_of_birth"] and r["date_of_joining"] and not r["relieving_date"]
+			),
+			None,
+		)
+		if not current:
+			self.skipTest("no employee with DOB and joining date and no relieving date")
+		self.assertEqual(current["age"], relativedelta(today, getdate(current["date_of_birth"])).years)
+		delta = relativedelta(today, getdate(current["date_of_joining"]))
+		self.assertEqual(current["years_of_service"], {"years": delta.years, "months": delta.months})
+
+		left = next(
+			(
+				r
+				for r in rows
+				if r["date_of_joining"]
+				and r["relieving_date"]
+				and getdate(r["relieving_date"]) < today
+				and getdate(r["relieving_date"]) >= getdate(r["date_of_joining"])
+			),
+			None,
+		)
+		if not left:
+			self.skipTest("no employee with a past relieving date")
+		delta = relativedelta(getdate(left["relieving_date"]), getdate(left["date_of_joining"]))
+		self.assertEqual(left["years_of_service"], {"years": delta.years, "months": delta.months})
+
+	def test_missing_dates_give_none(self):
+		row = next((r for r in self._rows() if not r["date_of_birth"]), None)
+		if row:
+			self.assertIsNone(row["age"])

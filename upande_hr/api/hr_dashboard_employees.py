@@ -1,6 +1,9 @@
 """Employee directory data for the HR Manager dashboard."""
 
+import re
+
 import frappe
+from dateutil.relativedelta import relativedelta
 from frappe.utils import getdate
 
 from upande_hr.api.hr_dashboard import (
@@ -153,6 +156,52 @@ def _scoped_employees(filters, or_filters=None):
 	return rows
 
 
+SORT_FIELDS = {
+	"employee_id": "name",
+	"full_name": "employee_name",
+	"department": "department",
+	"employment_type": "employment_type",
+	"unit": "custom_farm",
+}
+DEFAULT_SORT = "full_name"
+
+
+def _natural_key(value):
+	"""Case-insensitive key where digit runs compare numerically."""
+	parts = re.split(r"(\d+)", str(value).casefold())
+	return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts if p != ""]
+
+
+def _sort_rows(rows, sort_by, sort_order):
+	"""Sort in place semantics (returns a new list): natural order on the chosen field,
+	ties broken by Full Name then Employee ID ascending, empty values always last."""
+	fieldname = SORT_FIELDS.get(sort_by, SORT_FIELDS[DEFAULT_SORT])
+	rows = sorted(rows, key=lambda r: (_natural_key(r["employee_name"] or ""), _natural_key(r["name"])))
+	filled = [r for r in rows if r.get(fieldname)]
+	empty = [r for r in rows if not r.get(fieldname)]
+	# sorted() is stable (also with reverse=True), so the tie-break order survives.
+	filled.sort(key=lambda r: _natural_key(r[fieldname]), reverse=(sort_order == "desc"))
+	return filled + empty
+
+
+def _add_age_and_service(rows):
+	today = getdate()
+	for row in rows:
+		dob = row.get("date_of_birth")
+		row["age"] = relativedelta(today, getdate(dob)).years if dob else None
+		joined = row.get("date_of_joining")
+		service = None
+		if joined:
+			joined = getdate(joined)
+			end = today
+			if row.get("relieving_date") and getdate(row["relieving_date"]) < today:
+				end = getdate(row["relieving_date"])
+			if end >= joined:
+				delta = relativedelta(end, joined)
+				service = {"years": delta.years, "months": delta.months}
+		row["years_of_service"] = service
+
+
 def _matches(value, wanted):
 	if wanted == NOT_ASSIGNED:
 		return value is None
@@ -171,6 +220,8 @@ def get_employees(
 	shift=None,
 	holiday_list=None,
 	search=None,
+	sort_by=None,
+	sort_order=None,
 	start=0,
 	page_length=50,
 ):
@@ -201,14 +252,16 @@ def get_employees(
 	if holiday_list:
 		rows = [r for r in rows if _matches(r["holiday_list"], holiday_list)]
 
-	rows.sort(key=lambda r: ((r["employee_name"] or "").casefold(), r["name"]))
+	rows = _sort_rows(rows, sort_by, sort_order)
 	cards = {
 		"total": len(rows),
 		"male": sum(1 for r in rows if r["gender"] == "Male"),
 		"female": sum(1 for r in rows if r["gender"] == "Female"),
 	}
+	page = rows[start : start + page_length]
+	_add_age_and_service(page)
 	return {
-		"employees": rows[start : start + page_length],
+		"employees": page,
 		"total": len(rows),
 		"cards": cards,
 	}

@@ -5,11 +5,12 @@
 	var PAGE_LENGTH = 50;
 	var DEFAULT_SUBTITLE = "Full employee roster across your companies";
 
+	var DEFAULT_SORT = { by: "full_name", order: "asc" };
 	var els = {};
 	var NOT_ASSIGNED_LABEL = "Not assigned";
 	var state = {
 		start: 0, total: 0, holidayLists: [], requestId: 0,
-		holidayApplied: "", optionsRequestId: 0, notAssigned: H.NOT_ASSIGNED, optionsFailed: false,
+		holidayApplied: "", sortBy: DEFAULT_SORT.by, sortOrder: DEFAULT_SORT.order, optionsRequestId: 0, notAssigned: H.NOT_ASSIGNED, optionsFailed: false,
 	};
 
 	function $(id) { return document.getElementById(id); }
@@ -39,6 +40,8 @@
 			shift: els.shift.value,
 			holiday_list: holidayParam(),
 			search: els.search.value.trim(),
+			sort_by: state.sortBy,
+			sort_order: state.sortOrder,
 			start: start,
 			page_length: PAGE_LENGTH,
 		};
@@ -49,6 +52,31 @@
 			'" target="_blank" rel="noopener">' + H.dash(label) + "</a>";
 	}
 
+	function serviceLabel(s) {
+		if (!s) return "–";
+		return s.years + (s.years === 1 ? " yr " : " yrs ") + s.months + (s.months === 1 ? " mo" : " mos");
+	}
+
+	function updateSortHeaders() {
+		Array.prototype.forEach.call(document.querySelectorAll("table.roster--employees .sortbtn"), function (btn) {
+			var active = btn.getAttribute("data-sort") === state.sortBy;
+			btn.querySelector(".sortbtn__arrow").textContent = active ? (state.sortOrder === "desc" ? "▼" : "▲") : "↕";
+			btn.classList.toggle("is-active", active);
+			btn.parentNode.setAttribute("aria-sort", active ? (state.sortOrder === "desc" ? "descending" : "ascending") : "none");
+		});
+	}
+
+	function onSort(key) {
+		if (state.sortBy === key) {
+			state.sortOrder = state.sortOrder === "asc" ? "desc" : "asc";
+		} else {
+			state.sortBy = key;
+			state.sortOrder = "asc";
+		}
+		updateSortHeaders();
+		reload();
+	}
+
 	function rowHtml(r) {
 		var shift = r.shift ? H.esc(r.shift) + (r.shift_is_default ? " (default)" : "") : "–";
 		var cells = [
@@ -57,7 +85,9 @@
 			H.dash(r.company),
 			H.dash(r.gender),
 			H.formatDate(r.date_of_birth),
+			r.age === null || r.age === undefined ? "–" : H.esc(String(r.age)),
 			H.formatDate(r.date_of_joining),
+			serviceLabel(r.years_of_service),
 			r.status ? H.statusPill(r.status) : "–",
 			H.dash(r.designation),
 			H.dash(r.department),
@@ -137,6 +167,9 @@
 		els.holiday.value = "";
 		state.holidayApplied = "";
 		els.search.value = "";
+		state.sortBy = DEFAULT_SORT.by;
+		state.sortOrder = DEFAULT_SORT.order;
+		updateSortHeaders();
 		refreshScopedOptions().then(function (ok) {
 			if (!ok) {
 				// Lists may still be scoped to the old company: don't filter data to nothing.
@@ -233,6 +266,10 @@
 		els.search.addEventListener("input", H.debounce(reload, 300));
 		els.holiday.addEventListener("change", applyHolidayList);
 		els.clear.addEventListener("click", clearFilters);
+		Array.prototype.forEach.call(document.querySelectorAll("table.roster--employees .sortbtn"), function (btn) {
+			btn.addEventListener("click", function () { onSort(btn.getAttribute("data-sort")); });
+		});
+		updateSortHeaders();
 		els.prev.addEventListener("click", function () {
 			load(Math.max(0, state.start - PAGE_LENGTH));
 		});
