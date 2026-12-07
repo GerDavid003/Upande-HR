@@ -186,6 +186,7 @@
 
 	// Drill-down
 	function openDrill(employee, name) {
+		if (!datesValid()) return;
 		var id = ++state.drillRequestId;
 		state.lastFocus = document.activeElement;
 		els.drawerTitle.textContent = name || employee;
@@ -229,9 +230,9 @@
 			from: $("lb-from"), to: $("lb-to"), negative: $("lb-negative"), dateError: $("lb-date-error"),
 			clear: $("lb-clear"), exportBtn: $("lb-export"), body: $("lb-body"), empty: $("lb-empty"),
 			prev: $("lb-prev"), next: $("lb-next"), pageLabel: $("lb-page-label"),
-			backdrop: $("lb-drawer-backdrop"), drawerTitle: $("lb-drawer-title"), drawerLink: $("lb-drawer-link"),
-			drawerPeriod: $("lb-drawer-period"), drawerBody: $("lb-drawer-body"), drawerEmpty: $("lb-drawer-empty"),
-			drawerClose: $("lb-drawer-close"),
+			backdrop: $("lb-hrd-drawer-backdrop"), drawerTitle: $("lb-hrd-drawer-title"), drawerLink: $("lb-hrd-drawer-link"),
+			drawerPeriod: $("lb-hrd-drawer-period"), drawerBody: $("lb-hrd-drawer-body"), drawerEmpty: $("lb-hrd-drawer-empty"),
+			drawerClose: $("lb-hrd-drawer-close"),
 		};
 
 		["unit", "department", "leaveType", "from", "to", "negative"].forEach(function (k) {
@@ -255,8 +256,10 @@
 			if (e.target === els.backdrop) closeDrill();
 		});
 		document.addEventListener("keydown", function (e) {
-			if (e.key === "Escape") closeDrill();
+			var section = document.querySelector('.dash-section[data-section="leave-balances"]');
+			if (e.key === "Escape" && !els.backdrop.hidden && section && !section.hidden) closeDrill();
 		});
+		window.addEventListener("hashchange", closeDrill);
 
 		H.apiCall("hr_dashboard_leave_balances.get_leave_balance_options")
 			.then(function (o) {
