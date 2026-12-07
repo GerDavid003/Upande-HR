@@ -3,7 +3,7 @@
 
 	var NOT_ASSIGNED = "__not_assigned__";
 	var DEFAULT_KEY = "employees";
-	var KEYS = ["overview", "employees", "leave", "attendance", "recruitment", "tenure"];
+	var KEYS = ["overview", "employees", "leave-balances", "leave", "attendance", "recruitment", "tenure"];
 	var sections = {};
 	var initialised = {};
 
@@ -20,11 +20,32 @@
 		return value ? esc(value) : "–";
 	}
 
+	function pad2(n) {
+		return (n < 10 ? "0" : "") + n;
+	}
+
+	function validYmd(y, m, d) {
+		if (!(y >= 1 && m >= 1 && m <= 12 && d >= 1)) return false;
+		var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+		var days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+		return d <= days;
+	}
+
+	// ISO "YYYY-MM-DD" (or "YYYY-MM-DD HH:MM:SS") -> "dd-mm-yyyy". Parsed as text, not via Date.
 	function formatDate(value) {
 		if (!value) return "–";
-		var d = new Date(value);
-		if (isNaN(d.getTime())) return esc(value);
-		return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+		var m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T].*)?$/.exec(String(value).trim());
+		if (!m) return esc(value);
+		return m[3] + "-" + m[2] + "-" + m[1];
+	}
+
+	// "dd-mm-yyyy" (also d-m-yyyy, "/" or "." separators) -> "YYYY-MM-DD", or null if invalid.
+	function parseDate(text) {
+		var m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/.exec(String(text === null || text === undefined ? "" : text).trim());
+		if (!m) return null;
+		var d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+		if (!validYmd(y, mo, d)) return null;
+		return String(y).padStart(4, "0") + "-" + pad2(mo) + "-" + pad2(d);
 	}
 
 	function statusPill(status) {
@@ -113,6 +134,7 @@
 		esc: esc,
 		dash: dash,
 		formatDate: formatDate,
+		parseDate: parseDate,
 		statusPill: statusPill,
 		debounce: debounce,
 		apiCall: apiCall,
