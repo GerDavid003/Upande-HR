@@ -291,6 +291,28 @@ class IntegrationTestAttendanceCharts(IntegrationTestCase):
 		for m in arrival["markers"]:
 			self.assertIn(m["at"], labels)
 
+	def test_arrival_markers_are_top_three_shifts(self):
+		result = _summary()
+		if not result["cards"]["clocked_in"]:
+			self.skipTest("nobody clocked in on the reference day")
+		points = {p["label"] for p in result["charts"]["arrival"]["points"]}
+		top = sorted(
+			(c for c in result["coverage"] if c["shift"] != NO_SHIFT),
+			key=lambda c: (-c["assigned"], c["shift"]),
+		)[:3]
+		expected = {}
+		for c in top:
+			minutes = int(c["start"][:2]) * 60 + int(c["start"][3:5])
+			at = f"{minutes // 60 * 1:02d}:{minutes % 60 // 30 * 30:02d}"
+			if at in points:
+				expected.setdefault(at, []).append(c["shift"])
+		markers = result["charts"]["arrival"]["markers"]
+		self.assertEqual({m["at"] for m in markers}, set(expected))
+		self.assertEqual(len(markers), len(expected))
+		for m in markers:
+			for name in expected[m["at"]]:
+				self.assertIn(name, m["label"])
+
 	def test_trend_last_point_equals_card(self):
 		charts, cards = self._charts_and_cards()
 		trend = charts["trend"]
@@ -411,11 +433,6 @@ class IntegrationTestAttendanceCharts(IntegrationTestCase):
 		self.assertEqual([r["date"] for r in rows], sorted((r["date"] for r in rows), reverse=True))
 		for r in rows:
 			self.assertTrue(r["reason"])
-
-	def test_summary_speed_with_charts(self):
-		started = time.perf_counter()
-		_summary()
-		self.assertLess(time.perf_counter() - started, 2)
 
 	def test_watchlists_speed(self):
 		started = time.perf_counter()

@@ -7,7 +7,13 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, getdate
 
-from upande_hr.api.attendance_rollcall import _chunks, bucket_series, punch_date_sql, roll_call
+from upande_hr.api.attendance_rollcall import (
+	_chunks,
+	_holiday_map,
+	bucket_series,
+	punch_date_sql,
+	roll_call,
+)
 from upande_hr.api.hr_dashboard import _company_conditions, check_hr_manager
 from upande_hr.api.hr_dashboard_employees import _like_term, effective_shifts
 
@@ -95,10 +101,8 @@ def _employee_rows(company, day=None, extra=None, search=None):
 	)
 
 
-def _population(day, company, farm, department, designation, shift, search):
-	"""(employees, roll_call) for the filtered population on `day`.
-	The shift filter is applied after roll_call, on the effective shift."""
-	extra = [
+def _scope_filters(farm, department, designation):
+	return [
 		[fieldname, "=", value]
 		for fieldname, value in (
 			("custom_farm", farm),
@@ -107,12 +111,27 @@ def _population(day, company, farm, department, designation, shift, search):
 		)
 		if value
 	]
-	employees = _employee_rows(company, day, extra, search)
-	rc = roll_call(employees, day)
+
+
+def _population_window(day, company, farm, department, designation, shift, search, back=0):
+	"""(employees, roll_call, holidays): `_population` plus the holiday map for
+	day-back..day, resolved once so a trend over that window can reuse it."""
+	employees = _employee_rows(company, day, _scope_filters(farm, department, designation), search)
+	holidays = _holiday_map(employees, add_days(day, -back), day) if employees else {}
+	rc = roll_call(employees, day, holidays=holidays)
 	if shift:
 		wanted = None if shift == NO_SHIFT else shift
 		employees = [e for e in employees if rc[e["name"]]["shift"] == wanted]
 		rc = {e["name"]: rc[e["name"]] for e in employees}
+	return employees, rc, holidays
+
+
+def _population(day, company, farm, department, designation, shift, search):
+	"""(employees, roll_call) for the filtered population on `day`.
+	The shift filter is applied after roll_call, on the effective shift."""
+	employees, rc, _holidays = _population_window(
+		day, company, farm, department, designation, shift, search
+	)
 	return employees, rc
 
 
@@ -192,6 +211,7 @@ def _tally(records, marked):
 
 TREND_DAYS = 30
 BUCKET_MINUTES = 30
+MARKER_SHIFTS = 3
 DEPARTMENT_TOP = 15
 NO_DEVICE = "(No device)"
 
@@ -221,24 +241,28 @@ def _arrival_chart(records, coverage):
 	slots = range(first, last + BUCKET_MINUTES, BUCKET_MINUTES)
 	points = [{"label": _slot_label(m), "value": counts.get(m, 0)} for m in slots]
 	labels = {p["label"] for p in points}
-	markers = []
-	for c in coverage:
-		if c["shift"] == NO_SHIFT or not c["start"]:
+	# the 3 largest shifts (coverage is sorted by assigned people); one outside the
+	# arrival range is dropped, never replaced by a smaller shift
+	top = [c for c in coverage if c["shift"] != NO_SHIFT][:MARKER_SHIFTS]
+	by_slot = defaultdict(list)
+	for c in top:
+		if not c["start"]:
 			continue
 		hour, minute = (int(x) for x in c["start"].split(":"))
 		minutes = hour * 60 + minute
-		at = _slot_label(minutes - minutes % BUCKET_MINUTES)
-		if at in labels:
-			markers.append({"at": at, "label": c["start"]})
-		if len(markers) == 3:
-			break
+		by_slot[_slot_label(minutes - minutes % BUCKET_MINUTES)].append(c)
+	markers = [
+		{"at": at, "label": f"{' / '.join(c['shift'] for c in group)} {min(c['start'] for c in group)}"}
+		for at, group in sorted(by_slot.items())
+		if at in labels
+	]
 	return {"points": points, "markers": markers}
 
 
-def _trend_chart(day, employees):
+def _trend_chart(day, employees, holidays):
 	"""Attendance rate for D-29..D with the same population and bucket rules per day."""
 	start = add_days(day, -(TREND_DAYS - 1))
-	buckets = bucket_series(employees, start, day)
+	buckets = bucket_series(employees, start, day, holidays=holidays)
 	names = [e["name"] for e in employees]
 	joined = {e["name"]: getdate(e["date_of_joining"]) if e.get("date_of_joining") else None for e in employees}
 	status = {}
@@ -331,13 +355,13 @@ def _device_bars(names, day):
 	return _count_bars(totals.items())
 
 
-def _charts(day, employees, rc, records, marked, coverage):
+def _charts(day, employees, rc, records, marked, coverage, holidays):
 	names = [e["name"] for e in employees]
 	farms = [(e.get("custom_farm"), rc[e["name"]]) for e in employees]
 	departments = [(e.get("department"), rc[e["name"]]) for e in employees]
 	return {
 		"arrival": _arrival_chart(records, coverage),
-		"trend": _trend_chart(day, employees),
+		"trend": _trend_chart(day, employees, holidays),
 		"absence_by_farm": _rate_bars(farms, marked),
 		"absence_by_department": _rate_bars(departments, marked, DEPARTMENT_TOP),
 		"late_by_shift": _count_bars(
@@ -357,7 +381,9 @@ def get_attendance_summary(
 ):
 	check_hr_manager()
 	day = _day(date)
-	employees, rc = _population(day, company, farm, department, designation, shift, search)
+	employees, rc, holidays = _population_window(
+		day, company, farm, department, designation, shift, search, back=TREND_DAYS - 1
+	)
 	records = list(rc.values())
 	marked = any(r["attendance"] and r["attendance"]["status"] != "On Leave" for r in records)
 	t = _tally(records, marked)
@@ -424,7 +450,7 @@ def get_attendance_summary(
 		"marked": marked,
 		"cards": cards,
 		"coverage": coverage,
-		"charts": _charts(day, employees, rc, records, marked, coverage),
+		"charts": _charts(day, employees, rc, records, marked, coverage, holidays),
 	}
 
 
@@ -544,7 +570,10 @@ def get_attendance_watchlists(
 ):
 	check_hr_manager()
 	day = _day(date)
-	employees, _rc = _population(day, company, farm, department, designation, shift, search)
+	if shift:
+		employees, _rc = _population(day, company, farm, department, designation, shift, search)
+	else:  # no shift filter: the roll-call is not needed
+		employees = _employee_rows(company, day, _scope_filters(farm, department, designation), search)
 	by_name = {e["name"]: e for e in employees}
 	names = list(by_name)
 	start = add_days(day, -(TREND_DAYS - 1))

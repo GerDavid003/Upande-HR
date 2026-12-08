@@ -94,14 +94,16 @@ def _bucket(on_leave, holidays, employee, day):
 	return kind or "expected"
 
 
-def bucket_series(employees, from_date, to_date):
+def bucket_series(employees, from_date, to_date, holidays=None):
 	"""{date: {employee: bucket}} for every day in the window, with one holiday
-	resolution and one leave query for the whole window."""
+	resolution and one leave query for the whole window. `holidays` is an optional
+	precomputed `_holiday_map` covering the window."""
 	from_date, to_date = getdate(from_date), getdate(to_date)
 	if not employees:
 		return {day: {} for day in _days(from_date, to_date)}
 	names = [e["name"] for e in employees]
-	holidays = _holiday_map(employees, from_date, to_date)
+	if holidays is None:
+		holidays = _holiday_map(employees, from_date, to_date)
 	on_leave, _half = _leave_map(names, from_date, to_date)
 	return {
 		day: {n: _bucket(on_leave, holidays, n, day) for n in names}
@@ -156,13 +158,15 @@ def _attendance(names, day):
 	return result
 
 
-def roll_call(employees, day):
-	"""{employee: roll-call record} for day `day`; see module docstring."""
+def roll_call(employees, day, holidays=None):
+	"""{employee: roll-call record} for day `day`; see module docstring.
+	`holidays` is an optional precomputed `_holiday_map` covering `day`."""
 	day = getdate(day)
 	if not employees:
 		return {}
 	names = [e["name"] for e in employees]
-	holidays = _holiday_map(employees, day, day)
+	if holidays is None:
+		holidays = _holiday_map(employees, day, day)
 	on_leave, half_day = _leave_map(names, day, day)
 	shifts = effective_shifts(employees, on_date=day)
 	punches = _punches(names, day)
