@@ -15,16 +15,16 @@ from upande_hr.api.hr_dashboard import (
 NOT_ASSIGNED = "__not_assigned__"
 
 
-def effective_shifts(employees):
+def effective_shifts(employees, on_date=None):
 	"""Return {employee: (shift_type or None, is_default)} for every input row.
 
 	An active Shift Assignment (latest creation) wins; otherwise the Employee's
-	default_shift is used and flagged as default.
+	default_shift is used and flagged as default. `on_date` defaults to today.
 	"""
 	if not employees:
 		return {}
 	names = [e["name"] for e in employees]
-	today = getdate()
+	today = getdate(on_date) if on_date else getdate()
 	rows = frappe.get_all(
 		"Shift Assignment",
 		filters=[
