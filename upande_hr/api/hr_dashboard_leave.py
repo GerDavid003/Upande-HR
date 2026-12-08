@@ -400,11 +400,12 @@ def get_leave_summary(
 	# Next 7 days: approved leave from today, ignoring the dates and Status filters.
 	week_end = add_days(today, 6)
 	week_rows = approved_rows(today, week_end)
-	week_days = expand_leave_days(week_rows, today, week_end)
 	on_day = defaultdict(dict)
 	for row in week_rows:
-		for day, value in week_days.get(row["name"], {}).items():
-			if value > 0:
+		# On leave = date overlap, same definition as the On Leave card (holidays count).
+		for i in range(7):
+			day = add_days(today, i)
+			if getdate(row["from_date"]) <= day <= getdate(row["to_date"]):
 				on_day[day].setdefault(row["employee"], row)
 	names = dict(
 		frappe.db.get_all(

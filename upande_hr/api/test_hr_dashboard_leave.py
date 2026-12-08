@@ -420,6 +420,19 @@ class IntegrationTestLeaveSummary(IntegrationTestCase):
 			self.assertEqual(day["value"], len({p["employee"] for p in people}))
 			self.assertEqual(len(people), len({p["employee"] for p in people}))
 
+	def test_next_7_days_matches_on_leave_and_sql(self):
+		today = getdate()
+		summary = get_leave_summary(from_date=str(today), to_date=str(today))
+		days = summary["charts"]["next_7_days"]["days"]
+		self.assertEqual(days[0]["value"], summary["cards"]["on_leave"])
+		for day in days:
+			expected = frappe.db.sql(
+				"""SELECT COUNT(DISTINCT employee) FROM `tabLeave Application`
+				WHERE docstatus = 1 AND status = 'Approved' AND from_date <= %s AND to_date >= %s""",
+				(day["date"], day["date"]),
+			)[0][0]
+			self.assertEqual(day["value"], expected, day["date"])
+
 	def test_sick_by_weekday_labels_and_sum(self):
 		sick = _approved_in(JUNE["from_date"], JUNE["to_date"], "AND la.leave_type LIKE '%%Sick%%'")
 		sick_summary = get_leave_summary(**JUNE)["charts"]["sick_by_weekday"]
