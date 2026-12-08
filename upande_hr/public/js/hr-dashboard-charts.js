@@ -32,12 +32,36 @@
 		return Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
 	}
 
-	function niceMax(v) {
-		if (!(v > 0)) return 1;
-		var pow = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
-		var f = v / pow;
-		var nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
-		return nice * pow;
+	function pctStr(p) {
+		return String(Math.round(Number(p) * 100) / 100);
+	}
+
+	// Axis ticks from 0: step from {1,2,2.5,5} x 10^k, smallest with <= 5 intervals;
+	// integer data never gets a fractional step. Axis max = last tick >= data max.
+	function ticks(max, allInteger) {
+		if (!(max > 0)) return [0, 1];
+		var mults = [1, 2, 2.5, 5];
+		for (var k = Math.floor(Math.log(max) / Math.LN10) - 2; k < 400; k++) {
+			for (var m = 0; m < mults.length; m++) {
+				var step = Math.round(mults[m] * Math.pow(10, k) * 1e10) / 1e10;
+				if (allInteger && (step < 1 || step !== Math.floor(step))) continue;
+				var n = Math.ceil(max / step - 1e-9);
+				if (n <= 5) {
+					var out = [];
+					for (var i = 0; i <= Math.max(1, n); i++) out.push(Math.round(i * step * 1e10) / 1e10);
+					return out;
+				}
+			}
+		}
+		return [0, 1];
+	}
+
+	function exactFmt(n) {
+		return Number(n).toLocaleString(undefined, { maximumFractionDigits: 10 });
+	}
+
+	function allInts(rows) {
+		return rows.every(function (r) { return Number(r.value) === Math.floor(Number(r.value)); });
 	}
 
 	// Path for a bar anchored to its baseline: only the data end is rounded.
@@ -64,7 +88,7 @@
 		html += "<thead><tr><th>Label</th><th>Value</th>" + (withPct ? "<th>%</th>" : "") + "</tr></thead><tbody>";
 		rows.forEach(function (r) {
 			html += "<tr><td>" + esc(r.label) + "</td><td>" + esc(opts.fmt(r.value)) + "</td>" +
-				(withPct ? "<td>" + esc(r.pct === undefined || r.pct === null ? "" : r.pct + "%") + "</td>" : "") + "</tr>";
+				(withPct ? "<td>" + esc(r.pct === undefined || r.pct === null ? "" : pctStr(r.pct) + "%") + "</td>" : "") + "</tr>";
 		});
 		return html + "</tbody></table>";
 	}
@@ -141,7 +165,7 @@
 						x: x, y: y, width: Math.max(0, w), height: h, fill: "transparent",
 						"class": "hrd-chart__hit", tabindex: "0",
 						role: opts.onClick ? "button" : "img",
-						"aria-label": r.label + ": " + opts.fmt(r.value) + (r.pct !== undefined && r.pct !== null ? " (" + r.pct + "%)" : "")
+						"aria-label": r.label + ": " + opts.fmt(r.value) + (r.pct !== undefined && r.pct !== null ? " (" + pctStr(r.pct) + "%)" : "")
 					}, svg);
 					if (opts.onClick) hit.style.cursor = "pointer";
 					function show(cx, cy) {
@@ -189,7 +213,7 @@
 	function tipRow(r, fmt) {
 		var esc = HRDash.esc;
 		return "<strong>" + esc(r.label) + "</strong><br>" + esc(fmt(r.value)) +
-			(r.pct !== undefined && r.pct !== null ? " · " + esc(r.pct) + "%" : "");
+			(r.pct !== undefined && r.pct !== null ? " · " + esc(pctStr(r.pct)) + "%" : "");
 	}
 
 	function setSvg(svg, w, h) {
@@ -211,7 +235,7 @@
 			var bars = [], vals = [];
 			rows.forEach(function (r, i) {
 				var y = i * band, v = Number(r.value) || 0;
-				var w = Math.round((v / max) * plotW);
+				var w = v > 0 ? Math.max(2, Math.round((v / max) * plotW)) : 0;
 				var lab = text(ctx.svg, labelW - 8, y + BAR_H / 2 + 4, truncate(r.label, labelW - 12), "end");
 				var t = svgEl("title", {}, lab);
 				t.textContent = r.label;
@@ -235,26 +259,27 @@
 		});
 	}
 
-	function axisY(ctx, left, top, plotH, max, ticks) {
-		for (var k = 0; k <= ticks; k++) {
-			var y = top + plotH - (plotH * k) / ticks;
+	function axisY(ctx, left, top, plotH, tk) {
+		var n = tk.length - 1;
+		tk.forEach(function (t, k) {
+			var y = top + plotH - (plotH * k) / n;
 			svgEl("line", { x1: left, x2: ctx.width - 8, y1: y, y2: y, "class": "hrd-chart__grid" }, ctx.svg);
-			text(ctx.svg, left - 6, y + 4, ctx.fmt((max * k) / ticks), "end");
-		}
+			text(ctx.svg, left - 6, y + 4, exactFmt(t), "end");
+		});
 	}
 
 	function column(el, rows, opts) {
 		mount(el, rows, opts, "column", function (ctx) {
 			var W = ctx.width, H = 220, left = 40, top = 12, bottom = 26;
 			var plotW = W - left - 8, plotH = H - top - bottom;
-			var max = niceMax(Math.max.apply(null, rows.map(function (r) { return Number(r.value) || 0; })));
+			var tk = ticks(Math.max.apply(null, rows.map(function (r) { return Number(r.value) || 0; })), allInts(rows)), max = tk[tk.length - 1];
 			setSvg(ctx.svg, W, H);
-			axisY(ctx, left, top, plotH, max, 4);
+			axisY(ctx, left, top, plotH, tk);
 			var band = plotW / rows.length;
 			var bw = Math.max(2, Math.min(band - BAR_GAP, 36));
 			var bars = [];
 			rows.forEach(function (r, i) {
-				var v = Number(r.value) || 0, h = Math.round((v / max) * plotH);
+				var v = Number(r.value) || 0, h = v > 0 ? Math.max(2, Math.round((v / max) * plotH)) : 0;
 				var x = left + i * band + (band - bw) / 2;
 				bars.push(h > 0 ? svgEl("path", { d: barPath(x, top + plotH - h, bw, h, "up"), "class": "hrd-chart__mark" }, ctx.svg) : null);
 				var lab = text(ctx.svg, left + i * band + band / 2, H - 8, truncate(r.label, band - 4), "middle");
@@ -273,9 +298,9 @@
 		mount(el, points, opts, "line", function (ctx) {
 			var W = ctx.width, H = 220, left = 40, top = 16, bottom = 26, right = 28;
 			var plotW = W - left - right, plotH = H - top - bottom, n = points.length;
-			var max = niceMax(Math.max.apply(null, points.map(function (p) { return Number(p.value) || 0; })));
+			var tk = ticks(Math.max.apply(null, points.map(function (p) { return Number(p.value) || 0; })), allInts(points)), max = tk[tk.length - 1];
 			setSvg(ctx.svg, W, H);
-			axisY(ctx, left, top, plotH, max, 4);
+			axisY(ctx, left, top, plotH, tk);
 			function px(i) { return n === 1 ? left + plotW / 2 : left + (plotW * i) / (n - 1); }
 			function py(v) { return top + plotH - ((Number(v) || 0) / max) * plotH; }
 			svgEl("path", {
@@ -323,7 +348,7 @@
 					x: labelW + (plotW - w) / 2, y: cy - BAR_H / 2, width: w, height: BAR_H, rx: RADIUS, "class": "hrd-chart__mark"
 				}, ctx.svg) : null);
 				var vt = text(ctx.svg, labelW + plotW + 10, cy + 4,
-					ctx.fmt(v) + (s.pct !== undefined && s.pct !== null ? " · " + s.pct + "%" : ""), "start");
+					ctx.fmt(v) + (s.pct !== undefined && s.pct !== null ? " · " + pctStr(s.pct) + "%" : ""), "start");
 				vt.setAttribute("class", "hrd-chart__text hrd-chart__val");
 			});
 			ctx.setActive = function (a) {
@@ -334,5 +359,5 @@
 		}, true);
 	}
 
-	HRDash.charts = { hbar: hbar, column: column, line: line, funnel: funnel };
+	HRDash.charts = { hbar: hbar, column: column, line: line, funnel: funnel, _ticks: ticks };
 })();
