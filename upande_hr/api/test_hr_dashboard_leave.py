@@ -1,8 +1,11 @@
+import time
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from upande_hr.api.hr_dashboard import _allowed_companies
+from upande_hr.api.hr_dashboard_leave_balances import _default_from_date
 from upande_hr.api.hr_dashboard_leave import (
 	BUCKETS,
 	get_leave_application_detail,
@@ -15,18 +18,17 @@ RESTRICTED = "pkiarie@karenroses.com"
 WIDE = {"from_date": "2025-01-01", "to_date": "2027-12-31"}
 
 
-def _bucket(state, status):
-	if state in ("Approved", "Approved by HR"):
+def _bucket(state, status, docstatus):
+	"""Independent statement of the bucket spec (first match wins)."""
+	if docstatus == 1 and status == "Approved":
 		return "approved"
-	if state == "Cancelled":
+	if docstatus == 2 or state == "Cancelled":
 		return "cancelled"
-	if state == "Rejected" or status == "Rejected":
+	if status == "Rejected" or state == "Rejected":
 		return "rejected"
-	return {
-		"Pending Verification": "pending_verification",
-		"Verified": "verified",
-		"Pending Approval": "pending_approval",
-	}.get(state, "draft")
+	if state in ("Pending Verification", "Verified", "Pending Approval"):
+		return state.lower().replace(" ", "_")
+	return "draft"
 
 
 def _all_rows(**kwargs):
@@ -46,11 +48,11 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 
 	def test_bucket_precedence(self):
 		rows = frappe.db.sql(
-			"""SELECT name, workflow_state, status FROM `tabLeave Application`
+			"""SELECT name, workflow_state, status, docstatus FROM `tabLeave Application`
 			WHERE from_date <= '2027-12-31' AND to_date >= '2025-01-01'""",
 			as_dict=True,
 		)
-		expected = {r["name"]: _bucket(r["workflow_state"], r["status"]) for r in rows}
+		expected = {r["name"]: _bucket(r["workflow_state"], r["status"], r["docstatus"]) for r in rows}
 		got, start = {}, 0
 		while True:
 			page = get_leave_applications(start=start, page_length=500, **WIDE)
@@ -61,31 +63,38 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 				break
 		self.assertEqual({k: v["bucket"] for k, v in got.items()}, expected)
 
-		cases = {
-			("Approved by HR", None): ("approved", True),
-			("Draft", "Rejected"): ("rejected", False),
-			("Draft", "Approved"): ("draft", False),
+		meta = {
+			r["name"]: r
+			for r in frappe.db.sql(
+				"SELECT name, workflow_state, status, docstatus FROM `tabLeave Application`", as_dict=True
+			)
 		}
-		for (state, status), (bucket, legacy) in cases.items():
+		cases = (
+			("Approved by HR", 1, "Approved", "approved", True),
+			("Draft", 0, "Rejected", "rejected", False),
+			("Draft", 0, "Approved", "draft", False),
+		)
+		for state, docstatus, status, bucket, legacy in cases:
 			match = [
 				r
 				for r in got.values()
-				if r["workflow_state"] == state
-				and (status is None or frappe.db.get_value("Leave Application", r["name"], "status") == status)
+				if (m := meta[r["name"]])["workflow_state"] == state
+				and m["docstatus"] == docstatus
+				and m["status"] == status
 			]
 			if not match:
-				self.skipTest(f"no {state}/{status} application in range")
+				self.skipTest(f"no {state}/{docstatus}/{status} application in range")
 			self.assertEqual(match[0]["bucket"], bucket)
 			self.assertEqual(match[0]["legacy"], legacy)
 
 	def test_status_filter_matches_bucket(self):
 		counts = {b: 0 for b in BUCKETS}
 		for r in frappe.db.sql(
-			"""SELECT workflow_state, status FROM `tabLeave Application`
+			"""SELECT workflow_state, status, docstatus FROM `tabLeave Application`
 			WHERE from_date <= '2027-12-31' AND to_date >= '2025-01-01'""",
 			as_dict=True,
 		):
-			counts[_bucket(r["workflow_state"], r["status"])] += 1
+			counts[_bucket(r["workflow_state"], r["status"], r["docstatus"])] += 1
 		for bucket in BUCKETS:
 			self.assertEqual(self._wide_total(status=bucket), counts[bucket], bucket)
 
@@ -207,13 +216,31 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 			get_leave_application_detail(outside[0][0])
 		self.assertEqual(self._wide_total(company=outside[0][1]), 0)
 
+	def test_only_visible_employees(self):
+		visible = set(frappe.get_list("Employee", pluck="name", limit=0))
+		rows = _all_rows(**WIDE)["rows"]
+		self.assertTrue(all(r["employee"] in visible for r in rows))
+		hidden = [
+			r[0]
+			for r in frappe.db.sql(
+				"SELECT name, employee FROM `tabLeave Application` LIMIT 100000"
+			)
+			if r[1] not in visible
+		]
+		if not hidden:
+			self.skipTest("every applicant is visible to this user; cannot build a hidden case")
+		with self.assertRaises(frappe.PermissionError):
+			get_leave_application_detail(hidden[0])
+
 	def test_non_hr_manager_denied(self):
 		user = frappe.db.sql(
-			"""SELECT u.name FROM `tabUser` u WHERE u.enabled = 1 AND u.name NOT IN
-			('Administrator', 'Guest') AND NOT EXISTS (SELECT 1 FROM `tabHas Role` r
+			"""SELECT u.name FROM `tabUser` u WHERE u.enabled = 1 AND u.user_type = 'System User'
+			AND u.name NOT IN ('Administrator', 'Guest') AND NOT EXISTS (SELECT 1 FROM `tabHas Role` r
 			WHERE r.parent = u.name AND r.role = 'HR Manager') LIMIT 1"""
 		)
-		frappe.set_user(user[0][0] if user else "Guest")
+		if not user:
+			self.skipTest("no enabled system user without the HR Manager role")
+		frappe.set_user(user[0][0])
 		for call in (
 			lambda: get_leave_filter_options(),
 			lambda: get_leave_applications(),
@@ -221,6 +248,12 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 		):
 			with self.assertRaises(frappe.PermissionError):
 				call()
+
+	def test_first_page_speed_from_leave_period_start(self):
+		start = _default_from_date(getdate())
+		began = time.monotonic()
+		get_leave_applications(from_date=str(start), to_date=str(getdate()))
+		self.assertLess(time.monotonic() - began, 2)
 
 	def test_from_after_to_rejected(self):
 		with self.assertRaises(frappe.ValidationError):

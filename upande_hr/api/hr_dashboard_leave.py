@@ -24,12 +24,13 @@ BUCKET_LABELS = {
 }
 BUCKETS = tuple(BUCKET_LABELS)
 
-# Workflow state decides the bucket; a Draft whose status was set to Rejected is
-# still shown as Rejected, anything else not recognised falls back to Draft.
+# First match wins. A submitted application with status Approved is approved (this
+# includes the legacy "Approved by HR" state); an unsubmitted one with status Approved
+# is still a draft.
 BUCKET_SQL = """(CASE
-	WHEN la.workflow_state IN ('Approved', 'Approved by HR') THEN 'approved'
-	WHEN la.workflow_state = 'Cancelled' THEN 'cancelled'
-	WHEN la.workflow_state = 'Rejected' OR la.status = 'Rejected' THEN 'rejected'
+	WHEN la.docstatus = 1 AND la.status = 'Approved' THEN 'approved'
+	WHEN la.docstatus = 2 OR la.workflow_state = 'Cancelled' THEN 'cancelled'
+	WHEN la.status = 'Rejected' OR la.workflow_state = 'Rejected' THEN 'rejected'
 	WHEN la.workflow_state = 'Pending Verification' THEN 'pending_verification'
 	WHEN la.workflow_state = 'Verified' THEN 'verified'
 	WHEN la.workflow_state = 'Pending Approval' THEN 'pending_approval'
@@ -80,6 +81,16 @@ def _where(
 			params[f"company_{index}"] = tuple(value)
 		else:
 			clauses.append("1 = 0")
+
+	# Same permission-aware employee visibility as the sibling dashboard sections.
+	visible = frappe.get_list(
+		"Employee", filters=_company_conditions([], company), pluck="name", limit=0
+	)
+	if visible:
+		clauses.append("la.employee IN %(visible)s")
+		params["visible"] = tuple(visible)
+	else:
+		clauses.append("1 = 0")
 
 	if include_dates:
 		clauses.append("la.from_date <= %(to_date)s AND la.to_date >= %(from_date)s")
