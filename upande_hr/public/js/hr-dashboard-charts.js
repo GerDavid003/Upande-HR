@@ -280,13 +280,18 @@
 			var band = plotW / rows.length;
 			var bw = Math.max(2, Math.min(band - BAR_GAP, 36));
 			var bars = [];
+			// When full labels would collide, show every k-th one at full text.
+			var longest = Math.max.apply(null, rows.map(function (r) { return String(r.label).length; }));
+			var labelStep = Math.max(1, Math.ceil((longest * CHAR_W + 8) / band));
 			rows.forEach(function (r, i) {
 				var v = Number(r.value) || 0, h = v > 0 ? Math.max(2, Math.round((v / max) * plotH)) : 0;
 				var x = left + i * band + (band - bw) / 2;
 				bars.push(h > 0 ? svgEl("path", { d: barPath(x, top + plotH - h, bw, h, "up"), "class": "hrd-chart__mark" }, ctx.svg) : null);
-				var lab = text(ctx.svg, left + i * band + band / 2, H - 8, truncate(r.label, band - 4), "middle");
-				var t = svgEl("title", {}, lab);
-				t.textContent = r.label;
+				if (i % labelStep === 0) {
+					var lab = text(ctx.svg, left + i * band + band / 2, H - 8, labelStep > 1 ? String(r.label) : truncate(r.label, band - 4), "middle");
+					var t = svgEl("title", {}, lab);
+					t.textContent = r.label;
+				}
 			});
 			// Dashed rule at the centre of the band labelled marker.at; unknown labels are ignored.
 			var staggered = 0;
@@ -297,7 +302,11 @@
 				var x = left + idx * band + band / 2;
 				svgEl("line", { x1: x, x2: x, y1: top - 4, y2: top + plotH, "class": "hrd-chart__marker" }, ctx.svg);
 				var anchor = x > W - 70 ? "end" : (x < left + 50 ? "start" : "middle");
-				var lt = text(ctx.svg, x, 12 + (staggered++ % 2) * 12, m.label, anchor);
+				// Keep the label inside the chart edges and no wider than the plot.
+				var avail = anchor === "middle" ? 2 * Math.min(x, W - x) : (anchor === "start" ? W - x : x);
+				var lt = text(ctx.svg, x, 12 + (staggered++ % 2) * 12, truncate(m.label, Math.max(40, Math.min(avail, plotW))), anchor);
+				var lt2 = svgEl("title", {}, lt);
+				lt2.textContent = m.label;
 				lt.setAttribute("class", "hrd-chart__text hrd-chart__marker-label");
 			});
 			ctx.setActive = function (a) {
