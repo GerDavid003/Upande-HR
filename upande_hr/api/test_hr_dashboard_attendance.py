@@ -5,7 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate
 
-from upande_hr.api.attendance_rollcall import punch_date_sql
+from upande_hr.api.attendance_rollcall import punch_date_sql, roll_call
 from upande_hr.api.hr_dashboard import _allowed_companies
 from upande_hr.api.hr_dashboard_attendance import (
 	EXCEPTION_KINDS,
@@ -14,6 +14,7 @@ from upande_hr.api.hr_dashboard_attendance import (
 	get_attendance_exceptions,
 	get_attendance_filter_options,
 	get_attendance_summary,
+	get_attendance_watchlists,
 	get_employee_day,
 )
 
@@ -101,7 +102,9 @@ class IntegrationTestAttendanceApi(IntegrationTestCase):
 		self.assertEqual(result["cards"]["absent"], 0)
 		self.assertIsNone(result["cards"]["attendance_rate"])
 		self.assertIsNone(result["cards"]["absence_rate"])
-		self.assertEqual(result["charts"], {})
+		self.assertEqual(result["charts"]["absence_by_farm"], [])
+		self.assertEqual(result["charts"]["absence_by_department"], [])
+		self.assertEqual(result["charts"]["hours_by_shift"], [])
 
 	def test_exception_totals_match_cards(self):
 		cards = _summary()["cards"]
@@ -261,3 +264,160 @@ class IntegrationTestAttendanceApi(IntegrationTestCase):
 			started = time.perf_counter()
 			call()
 			self.assertLess(time.perf_counter() - started, limit, label)
+
+
+class IntegrationTestAttendanceCharts(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user(HR)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.response.clear()
+
+	def _charts_and_cards(self, **kw):
+		result = _summary(**kw)
+		if not result["cards"]["active"]:
+			self.skipTest("no active employees on the reference day")
+		return result["charts"], result["cards"]
+
+	def test_arrival_sums_to_clocked_in(self):
+		charts, cards = self._charts_and_cards()
+		if not cards["clocked_in"]:
+			self.skipTest("nobody clocked in on the reference day")
+		arrival = charts["arrival"]
+		self.assertEqual(sum(p["value"] for p in arrival["points"]), cards["clocked_in"])
+		labels = {p["label"] for p in arrival["points"]}
+		self.assertLessEqual(len(arrival["markers"]), 3)
+		for m in arrival["markers"]:
+			self.assertIn(m["at"], labels)
+
+	def test_trend_last_point_equals_card(self):
+		charts, cards = self._charts_and_cards()
+		trend = charts["trend"]
+		self.assertLessEqual(len(trend["points"]), 30)
+		self.assertEqual(trend["to"], DAY)
+		if cards["attendance_rate"] is None:
+			self.skipTest("reference day is not marked")
+		last = trend["points"][-1]
+		self.assertEqual(last["date"], DAY)
+		self.assertEqual(last["label"], "14-10")
+		self.assertEqual(last["value"], cards["attendance_rate"])
+
+	def test_trend_matches_bucket_rules(self):
+		charts, _cards = self._charts_and_cards()
+		day = add_days(REF_DAY, -1)
+		point = next((p for p in charts["trend"]["points"] if p["date"] == str(day)), None)
+		if not point:
+			self.skipTest("previous day is not marked")
+		employees = _population(day, None, None, None, None, None, None)[0]
+		rc = roll_call(employees, day)
+		expected = [r for r in rc.values() if r["bucket"] == "expected"]
+		present = [r for r in expected if r["attendance"] and r["attendance"]["status"] in PRESENT]
+		self.assertEqual(point["value"], round(100 * len(present) / len(expected), 1))
+
+	def test_absence_rates(self):
+		charts, cards = self._charts_and_cards()
+		if cards["absence_rate"] is None:
+			self.assertEqual(charts["absence_by_farm"], [])
+			self.skipTest("reference day is not marked")
+		employees, rc = _pop()
+		groups = {}
+		for e in employees:
+			r = rc[e["name"]]
+			if r["bucket"] != "expected":
+				continue
+			g = groups.setdefault(e["custom_farm"] or "(None)", [0, 0])
+			g[1] += 1
+			g[0] += bool(r["attendance"] and r["attendance"]["status"] == "Absent")
+		bars = charts["absence_by_farm"]
+		self.assertEqual({b["label"]: b["value"] for b in bars}, {k: round(100 * a / n, 1) for k, (a, n) in groups.items()})
+		self.assertEqual([b["value"] for b in bars], sorted((b["value"] for b in bars), reverse=True))
+		self.assertLessEqual(len(charts["absence_by_department"]), 16)
+		empty = get_attendance_summary(date=str(add_days(REF_DAY, 400)))["charts"]
+		self.assertEqual(empty["absence_by_farm"], [])
+
+	def test_shift_charts_match_sql(self):
+		charts, _cards = self._charts_and_cards()
+		employees, rc = _pop()
+		names = [e["name"] for e in employees]
+		rows = frappe.db.sql(
+			"""SELECT employee, status, late_entry, early_exit, working_hours FROM `tabAttendance`
+			WHERE docstatus = 1 AND attendance_date = %(d)s AND employee IN %(e)s""",
+			{"d": REF_DAY, "e": names},
+			as_dict=True,
+		)
+		if not rows:
+			self.skipTest("no attendance on the reference day")
+		late, early, hours = Counter(), Counter(), {}
+		for r in rows:
+			shift = rc[r.employee]["shift"] or "(No shift)"
+			late[shift] += bool(r.late_entry)
+			early[shift] += bool(r.early_exit)
+			if r.status in PRESENT and (r.working_hours or 0) > 0:
+				hours.setdefault(shift, []).append(r.working_hours)
+		self.assertEqual({b["label"]: b["value"] for b in charts["late_by_shift"]}, {k: v for k, v in late.items() if v})
+		self.assertEqual({b["label"]: b["value"] for b in charts["early_by_shift"]}, {k: v for k, v in early.items() if v})
+		got = {b["label"]: b["value"] for b in charts["hours_by_shift"]}
+		self.assertEqual(set(got), set(hours))
+		for label, values in hours.items():
+			self.assertAlmostEqual(got[label], sum(values) / len(values), delta=0.01)
+		for key in ("late_by_shift", "early_by_shift", "hours_by_shift"):
+			values = [b["value"] for b in charts[key]]
+			self.assertEqual(values, sorted(values, reverse=True))
+
+	def test_devices_sum(self):
+		charts, _cards = self._charts_and_cards()
+		names = [e["name"] for e in _pop()[0]]
+		total = frappe.db.sql(
+			f"""SELECT COUNT(*) FROM `tabEmployee Checkin` c
+			WHERE c.employee IN %(e)s AND c.time >= %(lo)s AND c.time < %(hi)s
+				AND {punch_date_sql("c")} = %(d)s""",
+			{"e": names, "d": REF_DAY, "lo": add_days(REF_DAY, -1), "hi": add_days(REF_DAY, 2)},
+		)[0][0]
+		if not total:
+			self.skipTest("no punches on the reference day")
+		self.assertEqual(sum(b["value"] for b in charts["punches_by_device"]), total)
+
+	def test_absentees_threshold(self):
+		rows = get_attendance_watchlists(date=DAY)["absentees"]
+		if not rows:
+			self.skipTest("nobody has 3+ absences in the window")
+		self.assertLessEqual(len(rows), 50)
+		self.assertEqual([r["count"] for r in rows], sorted((r["count"] for r in rows), reverse=True))
+		for r in rows:
+			self.assertGreaterEqual(r["count"], 3)
+			count, last = frappe.db.sql(
+				"""SELECT COUNT(*), MAX(attendance_date) FROM `tabAttendance`
+				WHERE docstatus = 1 AND status = 'Absent' AND employee = %s
+					AND attendance_date BETWEEN %s AND %s""",
+				(r["employee"], add_days(REF_DAY, -29), REF_DAY),
+			)[0]
+			self.assertEqual(r["count"], count)
+			self.assertEqual(r["last_absent"], last)
+
+	def test_requests_pending_only(self):
+		rows = get_attendance_watchlists(date=DAY)["requests"]
+		if not rows:
+			self.skipTest("no pending attendance requests in the window")
+		for r in rows:
+			self.assertEqual(frappe.db.get_value("Attendance Request", r["name"], "docstatus"), 0)
+			self.assertGreaterEqual(r["days_waiting"], 0)
+
+	def test_reasons_nonempty(self):
+		rows = get_attendance_watchlists(date=DAY)["reasons"]
+		if not rows:
+			self.skipTest("no marking reasons in the window")
+		self.assertLessEqual(len(rows), 100)
+		self.assertEqual([r["date"] for r in rows], sorted((r["date"] for r in rows), reverse=True))
+		for r in rows:
+			self.assertTrue(r["reason"])
+
+	def test_summary_speed_with_charts(self):
+		started = time.perf_counter()
+		_summary()
+		self.assertLess(time.perf_counter() - started, 2)
+
+	def test_watchlists_speed(self):
+		started = time.perf_counter()
+		get_attendance_watchlists(date=DAY)
+		self.assertLess(time.perf_counter() - started, 1)

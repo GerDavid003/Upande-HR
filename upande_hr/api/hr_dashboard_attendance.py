@@ -5,9 +5,9 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, getdate
+from frappe.utils import add_days, cint, flt, getdate
 
-from upande_hr.api.attendance_rollcall import punch_date_sql, roll_call
+from upande_hr.api.attendance_rollcall import _chunks, bucket_series, punch_date_sql, roll_call
 from upande_hr.api.hr_dashboard import _company_conditions, check_hr_manager
 from upande_hr.api.hr_dashboard_employees import _like_term, effective_shifts
 
@@ -33,6 +33,7 @@ EMPLOYEE_FIELDS = [
 	"designation",
 	"default_shift",
 	"holiday_list",
+	"date_of_joining",
 ]
 SEARCH_FIELDS = ("name", "employee_name")
 
@@ -189,13 +190,174 @@ def _tally(records, marked):
 	return count
 
 
+TREND_DAYS = 30
+BUCKET_MINUTES = 30
+DEPARTMENT_TOP = 15
+NO_DEVICE = "(No device)"
+
+
+def _bar_label(value, empty="(None)"):
+	return value or empty
+
+
+def _slot(moment):
+	"""Minutes since midnight of the 30-minute bucket holding `moment`."""
+	minutes = moment.hour * 60 + moment.minute
+	return minutes - minutes % BUCKET_MINUTES
+
+
+def _slot_label(minutes):
+	return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _arrival_chart(records, coverage):
+	counts = defaultdict(int)
+	for r in records:
+		if r["clocked_in"] and r["first_in"]:
+			counts[_slot(r["first_in"])] += 1
+	if not counts:
+		return {"points": [], "markers": []}
+	first, last = min(counts), max(counts)
+	slots = range(first, last + BUCKET_MINUTES, BUCKET_MINUTES)
+	points = [{"label": _slot_label(m), "value": counts.get(m, 0)} for m in slots]
+	labels = {p["label"] for p in points}
+	markers = []
+	for c in coverage:
+		if c["shift"] == NO_SHIFT or not c["start"]:
+			continue
+		hour, minute = (int(x) for x in c["start"].split(":"))
+		minutes = hour * 60 + minute
+		at = _slot_label(minutes - minutes % BUCKET_MINUTES)
+		if at in labels:
+			markers.append({"at": at, "label": c["start"]})
+		if len(markers) == 3:
+			break
+	return {"points": points, "markers": markers}
+
+
+def _trend_chart(day, employees):
+	"""Attendance rate for D-29..D with the same population and bucket rules per day."""
+	start = add_days(day, -(TREND_DAYS - 1))
+	buckets = bucket_series(employees, start, day)
+	names = [e["name"] for e in employees]
+	joined = {e["name"]: getdate(e["date_of_joining"]) if e.get("date_of_joining") else None for e in employees}
+	status = {}
+	for chunk in _chunks(names):
+		for r in frappe.db.sql(
+			"""SELECT employee, attendance_date, status FROM `tabAttendance`
+			WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s
+				AND employee IN %(emps)s ORDER BY creation""",
+			{"from": start, "to": day, "emps": chunk},
+			as_dict=True,
+		):
+			status[(r.employee, getdate(r.attendance_date))] = r.status
+	points, skipped = [], []
+	for d, per_employee in buckets.items():
+		expected = present = 0
+		marked = False
+		for n, bucket in per_employee.items():
+			if joined[n] and joined[n] > d:
+				continue
+			st = status.get((n, d))
+			if st and st != "On Leave":
+				marked = True
+			if bucket == "expected":
+				expected += 1
+				present += st in PRESENT_STATUSES
+		rate = _rate(present, expected, marked)
+		if rate is None:
+			skipped.append(str(d))
+		else:
+			points.append({"label": d.strftime("%d-%m"), "date": str(d), "value": rate})
+	return {"from": str(start), "to": str(day), "skipped_days": skipped, "points": points}
+
+
+def _rate_bars(pairs, marked, top=None):
+	"""[{label, value}] absence rate among expected per group, descending."""
+	if not marked:
+		return []
+	groups = defaultdict(lambda: [0, 0])  # label -> [absent among expected, expected]
+	for label, r in pairs:
+		if r["bucket"] != "expected":
+			continue
+		g = groups[_bar_label(label)]
+		g[1] += 1
+		g[0] += _is_absent(r)
+	rows = sorted(
+		((label, a, e) for label, (a, e) in groups.items()), key=lambda x: (-(x[1] / x[2]), x[0])
+	)
+	if top and len(rows) > top:
+		rest = rows[top:]
+		rows = rows[:top] + [("Other", sum(a for _l, a, _e in rest), sum(e for _l, _a, e in rest))]
+	return [{"label": label, "value": _rate(a, e, True)} for label, a, e in rows]
+
+
+def _count_bars(pairs, empty="(None)"):
+	totals = defaultdict(int)
+	for label, n in pairs:
+		totals[_bar_label(label, empty)] += n
+	return [
+		{"label": label, "value": value}
+		for label, value in sorted(totals.items(), key=lambda x: (-x[1], x[0]))
+		if value
+	]
+
+
+def _hours_bars(records):
+	sums = defaultdict(lambda: [0.0, 0])
+	for r in records:
+		if _is_present(r) and flt(r["attendance"]["working_hours"]) > 0:
+			g = sums[r["shift"] or "(No shift)"]
+			g[0] += flt(r["attendance"]["working_hours"])
+			g[1] += 1
+	rows = [(label, round(total / n, 2)) for label, (total, n) in sums.items()]
+	return [{"label": label, "value": v} for label, v in sorted(rows, key=lambda x: (-x[1], x[0]))]
+
+
+def _device_bars(names, day):
+	lo, hi = day - timedelta(days=1), day + timedelta(days=2)
+	totals = defaultdict(int)
+	for chunk in _chunks(names):
+		for r in frappe.db.sql(
+			f"""SELECT COALESCE(NULLIF(c.device_id, ''), %(none)s) AS device, COUNT(*) AS n
+			FROM `tabEmployee Checkin` c
+			WHERE c.employee IN %(emps)s AND c.time >= %(lo)s AND c.time < %(hi)s
+				AND {punch_date_sql("c")} = %(day)s
+			GROUP BY device""",
+			{"none": NO_DEVICE, "emps": chunk, "lo": lo, "hi": hi, "day": day},
+			as_dict=True,
+		):
+			totals[r.device] += r.n
+	return _count_bars(totals.items())
+
+
+def _charts(day, employees, rc, records, marked, coverage):
+	names = [e["name"] for e in employees]
+	farms = [(e.get("custom_farm"), rc[e["name"]]) for e in employees]
+	departments = [(e.get("department"), rc[e["name"]]) for e in employees]
+	return {
+		"arrival": _arrival_chart(records, coverage),
+		"trend": _trend_chart(day, employees),
+		"absence_by_farm": _rate_bars(farms, marked),
+		"absence_by_department": _rate_bars(departments, marked, DEPARTMENT_TOP),
+		"late_by_shift": _count_bars(
+			((r["shift"], 1) for r in records if KIND_TESTS["late"](r)), "(No shift)"
+		),
+		"early_by_shift": _count_bars(
+			((r["shift"], 1) for r in records if KIND_TESTS["left_early"](r)), "(No shift)"
+		),
+		"hours_by_shift": _hours_bars(records),
+		"punches_by_device": _device_bars(names, day),
+	}
+
+
 @frappe.whitelist()
 def get_attendance_summary(
 	date=None, company=None, farm=None, department=None, designation=None, shift=None, search=None
 ):
 	check_hr_manager()
 	day = _day(date)
-	_employees, rc = _population(day, company, farm, department, designation, shift, search)
+	employees, rc = _population(day, company, farm, department, designation, shift, search)
 	records = list(rc.values())
 	marked = any(r["attendance"] and r["attendance"]["status"] != "On Leave" for r in records)
 	t = _tally(records, marked)
@@ -262,7 +424,7 @@ def get_attendance_summary(
 		"marked": marked,
 		"cards": cards,
 		"coverage": coverage,
-		"charts": {},
+		"charts": _charts(day, employees, rc, records, marked, coverage),
 	}
 
 
@@ -368,4 +530,73 @@ def get_employee_day(employee, date=None):
 		else None,
 		"punches": punches,
 		"attendance": rec["attendance"],
+	}
+
+
+ABSENTEE_MIN = 3
+ABSENTEE_LIMIT = 50
+REASON_LIMIT = 100
+
+
+@frappe.whitelist()
+def get_attendance_watchlists(
+	date=None, company=None, farm=None, department=None, designation=None, shift=None, search=None
+):
+	check_hr_manager()
+	day = _day(date)
+	employees, _rc = _population(day, company, farm, department, designation, shift, search)
+	by_name = {e["name"]: e for e in employees}
+	names = list(by_name)
+	start = add_days(day, -(TREND_DAYS - 1))
+	today = getdate()
+
+	absentees, requests, reasons = [], [], []
+	for chunk in _chunks(names):
+		absentees += frappe.db.sql(
+			"""SELECT employee, COUNT(*) AS count, MAX(attendance_date) AS last_absent
+			FROM `tabAttendance`
+			WHERE docstatus = 1 AND status = 'Absent'
+				AND attendance_date BETWEEN %(from)s AND %(to)s AND employee IN %(emps)s
+			GROUP BY employee HAVING COUNT(*) >= %(min)s""",
+			{"from": start, "to": day, "emps": chunk, "min": ABSENTEE_MIN},
+			as_dict=True,
+		)
+		requests += frappe.db.sql(
+			"""SELECT name, employee, employee_name, reason, from_date, to_date, workflow_state,
+				custom_approver_name AS approver, creation
+			FROM `tabAttendance Request`
+			WHERE docstatus = 0 AND from_date <= %(to)s AND to_date >= %(from)s
+				AND employee IN %(emps)s""",
+			{"from": start, "to": add_days(day, 7), "emps": chunk},
+			as_dict=True,
+		)
+		reasons += frappe.db.sql(
+			"""SELECT employee, employee_name, attendance_date AS date, status,
+				custom_marking_reason AS reason
+			FROM `tabAttendance`
+			WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s
+				AND IFNULL(custom_marking_reason, '') != '' AND employee IN %(emps)s
+			ORDER BY attendance_date DESC, name
+			LIMIT %(limit)s""",
+			{"from": start, "to": day, "emps": chunk, "limit": REASON_LIMIT},
+			as_dict=True,
+		)
+
+	absentees.sort(key=lambda r: (-r["count"], r["employee"]))
+	for r in absentees:
+		e = by_name[r["employee"]]
+		r["employee_name"] = e["employee_name"]
+		r["farm"] = e.get("custom_farm")
+		r["department"] = e.get("department")
+	reasons.sort(key=lambda r: (r["date"], r["employee"]), reverse=True)
+	requests.sort(key=lambda r: (r["creation"], r["name"]))
+	for r in requests:
+		r["days_waiting"] = (today - getdate(r.pop("creation"))).days
+	return {
+		"absentees": [
+			{k: r[k] for k in ("employee", "employee_name", "farm", "department", "count", "last_absent")}
+			for r in absentees[:ABSENTEE_LIMIT]
+		],
+		"requests": requests,
+		"reasons": reasons[:REASON_LIMIT],
 	}
