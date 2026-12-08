@@ -146,6 +146,7 @@ td.is-negative{color:var(--danger);font-weight:600}
 .hrd-chart__svg{display:block;overflow:visible}
 .hrd-chart__text{font:400 11px var(--sans);fill:var(--ink-3)}
 .hrd-chart__val{font-weight:600;font-feature-settings:"tnum"}
+.hrd-chart__halo{paint-order:stroke;stroke:var(--surface-2);stroke-width:3px;stroke-linejoin:round}
 .hrd-chart__grid{stroke:var(--hairline);stroke-width:1}
 .hrd-chart__mark{fill:var(--signal);fill-opacity:.85}
 .hrd-chart__line{stroke:var(--signal);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}

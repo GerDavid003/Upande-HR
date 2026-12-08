@@ -244,7 +244,7 @@
 					path = svgEl("path", { d: barPath(labelW, y, w, BAR_H, "right"), "class": "hrd-chart__mark" }, ctx.svg);
 				}
 				var vt = text(ctx.svg, labelW + w + 6, y + BAR_H / 2 + 4, ctx.fmt(v), "start");
-				vt.setAttribute("class", "hrd-chart__text hrd-chart__val");
+				vt.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
 				bars.push(path);
 				vals.push(vt);
 			});
@@ -314,12 +314,12 @@
 				}
 			});
 			var last = n - 1;
-			// Label on the side away from the incoming segment, kept inside the plot.
-			var ly = py(points[last].value) - 10;
-			if (n > 1 && py(points[last - 1].value) < py(points[last].value)) ly = py(points[last].value) + 16;
+			// Label on the side with room: above in the lower half of the plot, below otherwise.
+			var lastY = py(points[last].value);
+			var ly = lastY > top + plotH / 2 ? lastY - 10 : lastY + 16;
 			ly = Math.max(top + 10, Math.min(top + plotH - 3, ly));
-			var lv = text(ctx.svg, px(last), ly, ctx.fmt(points[last].value), "end");
-			lv.setAttribute("class", "hrd-chart__text hrd-chart__val");
+			var lv = text(ctx.svg, px(last) - 4, ly, ctx.fmt(points[last].value), "end");
+			lv.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
 			var dot = svgEl("circle", { r: 5, "class": "hrd-chart__dot", style: "display:none" }, ctx.svg);
 			ctx.setActive = function (a) {
 				if (a < 0) { dot.style.display = "none"; return; }
@@ -357,7 +357,7 @@
 					x: labelW + (plotW - w) / 2, y: cy - BAR_H / 2, width: w, height: BAR_H, rx: RADIUS, "class": "hrd-chart__mark"
 				}, ctx.svg) : null);
 				var vt = text(ctx.svg, labelW + plotW + 10, cy + 4, valTexts[i], "start");
-				vt.setAttribute("class", "hrd-chart__text hrd-chart__val");
+				vt.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
 			});
 			ctx.setActive = function (a) {
 				bars.forEach(function (p, i) { if (p) p.style.fillOpacity = a === i ? 1 : 0.85; });
