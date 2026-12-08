@@ -8,6 +8,8 @@
 	var DATE_FORMAT_ERROR = "Enter dates as dd-mm-yyyy";
 	var RANGE_ERROR = "From date cannot be after To date.";
 	var OPTIONS_ERROR = "Could not load filter options. Please refresh and try again.";
+	var TABLE_ERROR = "Could not load applications. Try again.";
+	var EMPTY_TEXT = "No leave applications match the current filters.";
 	var LOAD_ERROR = "Could not load leave data. Please refresh and try again.";
 	var DEFAULT_SORT = { by: "from_date", order: "desc" };
 	var BUCKETS = ["pending_verification", "verified", "pending_approval", "approved", "draft", "rejected", "cancelled"];
@@ -23,7 +25,7 @@
 	var state = {
 		start: 0, total: 0, requestId: 0, summaryId: 0, optionsRequestId: 0, detailId: 0,
 		sortBy: DEFAULT_SORT.by, sortOrder: DEFAULT_SORT.order,
-		defaultFrom: "", defaultTo: "", periodFrom: "", optionsFailed: false, lastFocus: null,
+		defaultFrom: "", defaultTo: "", periodFrom: "", optionsFailed: false, summaryFailed: false, tableFailed: false, lastFocus: null,
 	};
 
 	function $(id) { return document.getElementById(id); }
@@ -225,12 +227,13 @@
 
 	function loadSummary() {
 		var id = ++state.summaryId;
+		state.summaryFailed = false;
 		setLoading(true);
 		H.apiCall("hr_dashboard_leave.get_leave_summary", filterParams())
 			.then(function (data) {
 				if (id !== state.summaryId) return;
 				setLoading(false);
-				if (!state.optionsFailed) setSubtitle(DEFAULT_SUBTITLE, false);
+				if (!state.optionsFailed && !state.tableFailed) setSubtitle(DEFAULT_SUBTITLE, false);
 				data = data || {};
 				var range = data.range || { from: isoValue(els.from), to: isoValue(els.to) };
 				renderCards(data.cards || {}, range);
@@ -239,6 +242,7 @@
 			.catch(function () {
 				if (id !== state.summaryId) return;
 				setLoading(false);
+				state.summaryFailed = true;
 				setSubtitle(LOAD_ERROR, true);
 			});
 	}
@@ -290,6 +294,7 @@
 		var rows = data.rows || [];
 		state.total = data.total || 0;
 		els.body.innerHTML = rows.map(rowHtml).join("");
+		els.empty.textContent = EMPTY_TEXT;
 		els.empty.hidden = rows.length > 0;
 		var first = rows.length ? state.start + 1 : 0;
 		var last = state.start + rows.length;
@@ -301,6 +306,7 @@
 	function loadTable(start) {
 		if (!datesValid()) return;
 		var id = ++state.requestId;
+		state.tableFailed = false;
 		var p = filterParams();
 		p.start = start;
 		p.page_length = PAGE_LENGTH;
@@ -311,9 +317,18 @@
 				if (id !== state.requestId) return; // stale response
 				state.start = start;
 				renderTable(data || {});
+				if (!state.optionsFailed && !state.summaryFailed) setSubtitle(DEFAULT_SUBTITLE, false);
 			})
 			.catch(function () {
 				if (id !== state.requestId) return;
+				state.tableFailed = true;
+				state.total = 0;
+				els.body.innerHTML = "";
+				els.empty.textContent = TABLE_ERROR;
+				els.empty.hidden = false;
+				els.pageLabel.textContent = "0 of 0";
+				els.prev.disabled = true;
+				els.next.disabled = true;
 				setSubtitle(LOAD_ERROR, true);
 			});
 	}

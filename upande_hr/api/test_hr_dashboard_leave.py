@@ -219,6 +219,29 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 			get_leave_application_detail(outside[0][0])
 		self.assertEqual(self._wide_total(company=outside[0][1]), 0)
 
+	def test_filter_options_restricted_to_allowed_companies(self):
+		frappe.set_user(RESTRICTED)
+		allowed = _allowed_companies()
+		if allowed is None:
+			self.skipTest("restricted user has no company restriction")
+		options = get_leave_filter_options()
+		columns = {
+			"companies": "la.company",
+			"farms": "la.custom_farm",
+			"departments": "la.department",
+			"designations": "e.designation",
+			"leave_types": "la.leave_type",
+		}
+		for key, column in columns.items():
+			expected = frappe.db.sql(
+				f"SELECT DISTINCT {column} FROM `tabLeave Application` la JOIN `tabEmployee` e ON e.name = la.employee "
+				f"WHERE la.company IN %s AND {column} IS NOT NULL AND {column} != ''",
+				(tuple(allowed),),
+				pluck=True,
+			)
+			self.assertEqual(set(options[key]), set(expected), key)
+		self.assertTrue(set(options["companies"]) <= set(allowed))
+
 	def test_only_visible_employees(self):
 		visible = set(frappe.get_list("Employee", pluck="name", limit=0))
 		rows = _all_rows(**WIDE)["rows"]
@@ -288,9 +311,10 @@ class IntegrationTestLeaveSummary(IntegrationTestCase):
 		frappe.response.clear()
 
 	def test_cards_match_table(self):
-		for status in (None, "pending_verification"):
-			summary = get_leave_summary(status=status, **WIDE)
-			table = get_leave_applications(page_length=0, status=status, **WIDE)
+		period = {"from_date": str(_default_from_date(getdate())), "to_date": str(getdate())}
+		for status in (None, *BUCKETS):
+			summary = get_leave_summary(status=status, **period)
+			table = get_leave_applications(page_length=0, status=status, **period)
 			self.assertEqual(summary["cards"]["total"], table["total"], status)
 
 	def test_cards_sum(self):
