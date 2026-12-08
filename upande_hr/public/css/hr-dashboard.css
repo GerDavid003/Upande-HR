@@ -235,7 +235,19 @@ button.hra-card:focus-visible{outline:2px solid var(--ink-3);outline-offset:2px}
 .hra-panel .lv-panel__title,.hra-panel .lv-panel__sub{margin-left:20px;margin-right:20px}
 table.roster--attendance{min-width:0}
 table.roster--coverage{min-width:900px}
-table.roster--exceptions{min-width:1200px}
+table.roster--exceptions{min-width:960px;table-layout:fixed}
+table.roster--exceptions thead th,table.roster--exceptions tbody td{padding:12px 10px;overflow:hidden;text-overflow:ellipsis}
+table.roster--exceptions th:nth-child(1){width:104px}
+table.roster--exceptions th:nth-child(2){width:15%}
+table.roster--exceptions th:nth-child(3){width:15%}
+table.roster--exceptions th:nth-child(7),table.roster--exceptions th:nth-child(8){width:84px}
+table.roster--exceptions th:nth-child(9){width:13%}
+table.roster--exceptions td.hra-shiftcell,table.roster--exceptions td.hra-statuscell{white-space:normal}
+.hra-shifttime{display:block;font:400 11px var(--sans);color:var(--ink-mute);font-feature-settings:"tnum"}
+table.roster--watch{min-width:0}
+table.roster--watch td.hra-wrap{white-space:normal;min-width:240px}
+.hrd-chart__marker{stroke:var(--ink-mute);stroke-width:1;stroke-dasharray:4 3;pointer-events:none}
+.hrd-chart__marker-label{fill:var(--ink-mute);font-size:10px;pointer-events:none}
 table.roster--exceptions tbody tr[data-emp]{cursor:pointer}
 table.roster--exceptions tbody tr[data-emp]:focus-visible{outline:2px solid var(--ink-3);outline-offset:-2px}
 .hra-shiftlink{all:unset;cursor:pointer;color:var(--signal);font-weight:500}

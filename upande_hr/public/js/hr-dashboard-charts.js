@@ -270,7 +270,9 @@
 
 	function column(el, rows, opts) {
 		mount(el, rows, opts, "column", function (ctx) {
-			var W = ctx.width, H = 220, left = 40, top = 12, bottom = 26;
+			var W = ctx.width, H = 220, left = 40, bottom = 26;
+			var markers = (opts && opts.markers) || [];
+			var top = markers.length ? 34 : 12;
 			var plotW = W - left - 8, plotH = H - top - bottom;
 			var tk = ticks(Math.max.apply(null, rows.map(function (r) { return Number(r.value) || 0; })), allInts(rows)), max = tk[tk.length - 1];
 			setSvg(ctx.svg, W, H);
@@ -285,6 +287,18 @@
 				var lab = text(ctx.svg, left + i * band + band / 2, H - 8, truncate(r.label, band - 4), "middle");
 				var t = svgEl("title", {}, lab);
 				t.textContent = r.label;
+			});
+			// Dashed rule at the centre of the band labelled marker.at; unknown labels are ignored.
+			var staggered = 0;
+			markers.forEach(function (m) {
+				var idx = -1;
+				rows.forEach(function (r, i) { if (idx < 0 && r.label === m.at) idx = i; });
+				if (idx < 0) return;
+				var x = left + idx * band + band / 2;
+				svgEl("line", { x1: x, x2: x, y1: top - 4, y2: top + plotH, "class": "hrd-chart__marker" }, ctx.svg);
+				var anchor = x > W - 70 ? "end" : (x < left + 50 ? "start" : "middle");
+				var lt = text(ctx.svg, x, 12 + (staggered++ % 2) * 12, m.label, anchor);
+				lt.setAttribute("class", "hrd-chart__text hrd-chart__marker-label");
 			});
 			ctx.setActive = function (a) {
 				bars.forEach(function (p, i) { if (p) p.style.fillOpacity = a === i ? 1 : 0.85; });
