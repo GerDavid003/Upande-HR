@@ -1,3 +1,5 @@
+import os
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
@@ -39,3 +41,21 @@ class IntegrationTestHRDashboardContext(IntegrationTestCase):
 		context = frappe._dict()
 		hr_dashboard.get_context(context)
 		self.assertFalse(context.is_hr_manager)
+
+	def test_leave_assets_affect_version_and_are_loaded(self):
+		self.assertIn(("js", "hr-dashboard-charts.js"), hr_dashboard.ASSET_FILES)
+		self.assertIn(("js", "hr-dashboard-leave.js"), hr_dashboard.ASSET_FILES)
+		before = hr_dashboard.get_asset_version()
+		path = frappe.get_app_path("upande_hr", "public", "js", "hr-dashboard-leave.js")
+		st = os.stat(path)
+		os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+		try:
+			self.assertNotEqual(before, hr_dashboard.get_asset_version())
+		finally:
+			os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+		with open(os.path.join(os.path.dirname(hr_dashboard.__file__), "hr-dashboard.html")) as f:
+			html = f.read()
+		charts = html.index("hr-dashboard-charts.js?v={{ asset_version }}")
+		leave = html.index("hr-dashboard-leave.js?v={{ asset_version }}")
+		self.assertLess(charts, leave)
