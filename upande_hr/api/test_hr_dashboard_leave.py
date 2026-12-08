@@ -5,9 +5,12 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from upande_hr.api.hr_dashboard import _allowed_companies
+from upande_hr.api.leave_balance_engine import days_in_range
 from upande_hr.api.hr_dashboard_leave_balances import _default_from_date
 from upande_hr.api.hr_dashboard_leave import (
 	BUCKETS,
+	_group_chart,
+	get_leave_summary,
 	get_leave_application_detail,
 	get_leave_applications,
 	get_leave_filter_options,
@@ -245,6 +248,7 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 			lambda: get_leave_filter_options(),
 			lambda: get_leave_applications(),
 			lambda: get_leave_application_detail("X"),
+			lambda: get_leave_summary(),
 		):
 			with self.assertRaises(frappe.PermissionError):
 				call()
@@ -258,3 +262,177 @@ class IntegrationTestLeaveApi(IntegrationTestCase):
 	def test_from_after_to_rejected(self):
 		with self.assertRaises(frappe.ValidationError):
 			get_leave_applications(from_date="2026-02-01", to_date="2026-01-01")
+
+
+JUNE = {"from_date": "2026-06-01", "to_date": "2026-06-30"}
+
+
+def _approved_in(from_date, to_date, extra=""):
+	"""Independent: approved overlapping applications visible to the current user."""
+	return frappe.db.sql(
+		f"""SELECT la.name, la.employee, la.company, la.from_date, la.to_date, la.leave_type,
+		la.total_leave_days, la.half_day_date, la.department, la.custom_farm, e.designation
+		FROM `tabLeave Application` la JOIN `tabEmployee` e ON e.name = la.employee
+		WHERE la.docstatus = 1 AND la.status = 'Approved' AND la.from_date <= %s AND la.to_date >= %s {extra}""",
+		(to_date, from_date),
+		as_dict=True,
+	)
+
+
+class IntegrationTestLeaveSummary(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user(HR)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.response.clear()
+
+	def test_cards_match_table(self):
+		for status in (None, "pending_verification"):
+			summary = get_leave_summary(status=status, **WIDE)
+			table = get_leave_applications(page_length=0, status=status, **WIDE)
+			self.assertEqual(summary["cards"]["total"], table["total"], status)
+
+	def test_cards_sum(self):
+		cards = get_leave_summary(**WIDE)["cards"]
+		self.assertEqual(sum(cards[b] for b in BUCKETS), cards["total"])
+		self.assertEqual(get_leave_summary(**WIDE)["range"], {"from": "2025-01-01", "to": "2027-12-31"})
+
+	def test_on_leave_today(self):
+		today = str(getdate())
+		expected = frappe.db.sql(
+			"""SELECT COUNT(DISTINCT employee) FROM `tabLeave Application`
+			WHERE docstatus = 1 AND status = 'Approved' AND from_date <= %s AND to_date >= %s""",
+			(today, today),
+		)[0][0]
+		self.assertEqual(get_leave_summary(from_date=today, to_date=today)["cards"]["on_leave"], expected)
+		# Status is ignored by on_leave
+		self.assertEqual(
+			get_leave_summary(from_date=today, to_date=today, status="draft")["cards"]["on_leave"], expected
+		)
+
+	def test_dimension_charts_sum_to_approved_days(self):
+		rows = _approved_in(JUNE["from_date"], JUNE["to_date"])
+		if not rows:
+			self.skipTest("no approved application in June 2026")
+		expected = sum(days_in_range(rows, JUNE["from_date"], JUNE["to_date"]).values())
+		charts = get_leave_summary(**JUNE)["charts"]
+		for key in ("by_farm", "by_department", "by_designation", "by_leave_type"):
+			bars = charts[key]
+			self.assertAlmostEqual(sum(b["value"] for b in bars), expected, delta=0.05, msg=key)
+			values = [b["value"] for b in bars if b["label"] != "Other"]
+			self.assertEqual(values, sorted(values, reverse=True), key)
+		self.assertLessEqual(len(charts["by_department"]), 16)
+
+	def test_null_department_application_is_counted(self):
+		row = frappe.db.sql(
+			"""SELECT la.name, la.from_date, la.to_date FROM `tabLeave Application` la
+			WHERE (la.department IS NULL OR la.department = '') ORDER BY la.from_date DESC LIMIT 1""",
+			as_dict=True,
+		)
+		if not row:
+			self.skipTest("no application with an empty department")
+		window = {"from_date": str(row[0].from_date), "to_date": str(row[0].to_date)}
+		listed = {r["name"]: r for r in _all_rows(**window)["rows"]}
+		if row[0].name not in listed:
+			self.skipTest("empty-department application not visible to this user")
+		self.assertFalse(listed[row[0].name]["department"])
+		self.assertGreaterEqual(get_leave_summary(**window)["cards"]["total"], 1)
+
+	def test_group_chart_labels_empty_none(self):
+		rows = [("A", 1.0), ("", 3.0), (None, 2.0), ("B", 0.504)]
+		bars = _group_chart(rows)
+		self.assertEqual(bars[0], {"label": "(None)", "value": 5.0})
+		self.assertEqual([b["label"] for b in bars], ["(None)", "A", "B"])
+		self.assertEqual(bars[2]["value"], 0.5)
+		many = _group_chart([(f"D{i}", float(i)) for i in range(1, 21)], top=15)
+		self.assertEqual(len(many), 16)
+		self.assertEqual(many[-1], {"label": "Other", "value": float(sum(range(1, 6)))})
+
+	def test_trend_granularity(self):
+		day = get_leave_summary(from_date="2026-06-01", to_date="2026-06-30")["charts"]["trend"]
+		self.assertEqual(day["granularity"], "day")
+		self.assertEqual(len(day["points"]), 30)
+		period = get_leave_summary(from_date=str(_default_from_date(getdate())), to_date=str(getdate()))
+		self.assertEqual(period["charts"]["trend"]["granularity"], "month")
+		self.assertRegex(period["charts"]["trend"]["points"][0]["label"], r"^[A-Z][a-z]{2} \d{4}$")
+		one = get_leave_summary(from_date="2026-06-30", to_date="2026-06-30")["charts"]["trend"]
+		self.assertEqual(one["granularity"], "day")
+		self.assertEqual(len(one["points"]), 30)
+		self.assertEqual(one["note"], "Last 30 days")
+		self.assertEqual((one["from"], one["to"]), ("2026-06-01", "2026-06-30"))
+
+	def test_trend_sums_match(self):
+		rows = _approved_in(JUNE["from_date"], JUNE["to_date"])
+		if not rows:
+			self.skipTest("no approved application in June 2026")
+		expected = sum(days_in_range(rows, JUNE["from_date"], JUNE["to_date"]).values())
+		points = get_leave_summary(**JUNE)["charts"]["trend"]["points"]
+		self.assertAlmostEqual(sum(p["value"] for p in points), expected, delta=0.05)
+
+	def test_funnel_math(self):
+		summary = get_leave_summary(status="draft", **WIDE)
+		counts = {b: self._count(b) for b in BUCKETS}
+		submitted = sum(counts.values()) - counts["draft"]
+		funnel = summary["charts"]["funnel"]
+		verified = counts["verified"] + counts["pending_approval"] + counts["approved"]
+		self.assertEqual([s["value"] for s in funnel["steps"]], [submitted, verified, counts["approved"]])
+		self.assertEqual(funnel["steps"][0]["pct"], 100.0 if submitted else 0)
+		if submitted:
+			self.assertEqual(funnel["steps"][1]["pct"], round(verified * 100 / submitted, 1))
+		self.assertEqual((funnel["rejected"], funnel["cancelled"]), (counts["rejected"], counts["cancelled"]))
+
+	def _count(self, bucket):
+		return get_leave_applications(page_length=0, status=bucket, **WIDE)["total"]
+
+	def test_ageing_only_open_states(self):
+		today = getdate()
+		visible_names = set()
+		start = 0
+		while True:
+			page = get_leave_applications(from_date="1900-01-01", to_date="2999-12-31", start=start, page_length=500)
+			visible_names.update(r["name"] for r in page["rows"])
+			start += 500
+			if start >= page["total"]:
+				break
+		expected = [0, 0, 0]
+		for r in frappe.db.sql(
+			"SELECT name, workflow_state, status, docstatus, modified FROM `tabLeave Application`", as_dict=True
+		):
+			if r["name"] not in visible_names:
+				continue
+			if _bucket(r["workflow_state"], r["status"], r["docstatus"]) in (
+				"pending_verification", "verified", "pending_approval"
+			):
+				age = (today - getdate(r["modified"])).days
+				expected[0 if age <= 3 else 1 if age <= 7 else 2] += 1
+		ageing = get_leave_summary(**JUNE)["charts"]["ageing"]
+		self.assertEqual([a["label"] for a in ageing], ["0\u20133 days", "4\u20137 days", "8+ days"])
+		self.assertEqual([a["value"] for a in ageing], expected)
+
+	def test_next_7_days_shape(self):
+		nxt = get_leave_summary()["charts"]["next_7_days"]
+		self.assertEqual(len(nxt["days"]), 7)
+		self.assertEqual(nxt["days"][0]["date"], str(getdate()))
+		self.assertEqual(nxt["days"][0]["label"], getdate().strftime("%a %d-%m"))
+		for day in nxt["days"]:
+			people = [p for p in nxt["people"] if p["date"] == day["date"]]
+			self.assertEqual(day["value"], len({p["employee"] for p in people}))
+			self.assertEqual(len(people), len({p["employee"] for p in people}))
+
+	def test_sick_by_weekday_labels_and_sum(self):
+		sick = _approved_in(JUNE["from_date"], JUNE["to_date"], "AND la.leave_type LIKE '%%Sick%%'")
+		sick_summary = get_leave_summary(**JUNE)["charts"]["sick_by_weekday"]
+		self.assertEqual(
+			[p["label"] for p in sick_summary["points"]], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+		)
+		expected = sum(days_in_range(sick, JUNE["from_date"], JUNE["to_date"]).values()) if sick else 0
+		self.assertAlmostEqual(sum(p["value"] for p in sick_summary["points"]), expected, delta=0.05)
+		one = get_leave_summary(from_date="2026-06-30", to_date="2026-06-30")["charts"]["sick_by_weekday"]
+		self.assertEqual(one["note"], "Leave period")
+		self.assertEqual(one["to"], "2026-06-30")
+
+	def test_summary_speed(self):
+		began = time.monotonic()
+		get_leave_summary(from_date=str(_default_from_date(getdate())), to_date=str(getdate()))
+		self.assertLess(time.monotonic() - began, 2)
