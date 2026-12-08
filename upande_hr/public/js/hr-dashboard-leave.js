@@ -36,7 +36,7 @@
 	function num(v) {
 		var n = Number(v);
 		if (!isFinite(n)) return "0";
-		return String(Math.round(n * 100) / 100);
+		return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 	}
 
 	// ---- dates -------------------------------------------------------------
@@ -62,9 +62,8 @@
 	}
 
 	function datesValid() {
-		var fromText = els.from.value.trim(), toText = els.to.value.trim();
 		var from = isoValue(els.from), to = isoValue(els.to);
-		if ((fromText && !from) || (toText && !to)) {
+		if (!from || !to) {
 			els.dateError.textContent = DATE_FORMAT_ERROR;
 			els.dateError.hidden = false;
 			return false;

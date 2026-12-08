@@ -200,3 +200,7 @@ table.roster--leave{min-width:2000px}
 .lv-reason{white-space:pre-wrap}
 .lv-drawer__actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
 .lv-drawer__actions .pillbtn{text-decoration:none}
+.kpi-grid.lv-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:700px){.kpi-grid.lv-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1200px){.kpi-grid.lv-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.kpi-grid.lv-kpis--muted{grid-template-columns:repeat(3,minmax(0,1fr))}

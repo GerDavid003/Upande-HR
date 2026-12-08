@@ -29,7 +29,7 @@
 	}
 
 	function defaultFormat(n) {
-		return Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+		return Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
 	}
 
 	function pctStr(p) {
@@ -57,7 +57,7 @@
 	}
 
 	function exactFmt(n) {
-		return Number(n).toLocaleString(undefined, { maximumFractionDigits: 10 });
+		return Number(n).toLocaleString("en-US", { maximumFractionDigits: 10 });
 	}
 
 	function allInts(rows) {
@@ -314,7 +314,11 @@
 				}
 			});
 			var last = n - 1;
-			var lv = text(ctx.svg, px(last), py(points[last].value) - 10, ctx.fmt(points[last].value), "end");
+			// Label on the side away from the incoming segment, kept inside the plot.
+			var ly = py(points[last].value) - 10;
+			if (n > 1 && py(points[last - 1].value) < py(points[last].value)) ly = py(points[last].value) + 16;
+			ly = Math.max(top + 10, Math.min(top + plotH - 3, ly));
+			var lv = text(ctx.svg, px(last), ly, ctx.fmt(points[last].value), "end");
 			lv.setAttribute("class", "hrd-chart__text hrd-chart__val");
 			var dot = svgEl("circle", { r: 5, "class": "hrd-chart__dot", style: "display:none" }, ctx.svg);
 			ctx.setActive = function (a) {
@@ -333,7 +337,12 @@
 
 	function funnel(el, steps, opts) {
 		mount(el, steps, opts, "funnel", function (ctx) {
-			var W = ctx.width, band = 36, labelW = Math.min(160, Math.round(W * 0.3)), valW = 96;
+			var W = ctx.width, band = 36, labelW = Math.min(160, Math.round(W * 0.3));
+			var valTexts = steps.map(function (s) {
+				return ctx.fmt(Number(s.value) || 0) + (s.pct !== undefined && s.pct !== null ? " \u00b7 " + pctStr(s.pct) + "%" : "");
+			});
+			// Reserve the estimated (bold) label width so the value/pct text is never clipped.
+			var valW = Math.ceil(Math.max.apply(null, valTexts.map(function (t) { return t.length; })) * (CHAR_W + 0.8)) + 14;
 			var plotW = Math.max(40, W - labelW - valW), H = steps.length * band;
 			var max = Math.max.apply(null, steps.map(function (s) { return Number(s.value) || 0; }));
 			setSvg(ctx.svg, W, H);
@@ -347,8 +356,7 @@
 				bars.push(w > 0 ? svgEl("rect", {
 					x: labelW + (plotW - w) / 2, y: cy - BAR_H / 2, width: w, height: BAR_H, rx: RADIUS, "class": "hrd-chart__mark"
 				}, ctx.svg) : null);
-				var vt = text(ctx.svg, labelW + plotW + 10, cy + 4,
-					ctx.fmt(v) + (s.pct !== undefined && s.pct !== null ? " · " + pctStr(s.pct) + "%" : ""), "start");
+				var vt = text(ctx.svg, labelW + plotW + 10, cy + 4, valTexts[i], "start");
 				vt.setAttribute("class", "hrd-chart__text hrd-chart__val");
 			});
 			ctx.setActive = function (a) {
