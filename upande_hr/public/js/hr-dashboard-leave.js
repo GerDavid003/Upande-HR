@@ -484,6 +484,7 @@
 			els[k].addEventListener("change", reload);
 		});
 		["from", "to"].forEach(function (k) {
+			H.attachDatePicker(els[k]);
 			els[k].addEventListener("change", onDateChange);
 			els[k].addEventListener("keydown", function (e) {
 				if (e.key === "Enter") { e.preventDefault(); onDateChange({ target: els[k] }); }
