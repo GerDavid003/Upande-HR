@@ -177,8 +177,144 @@
     </div>
   </section>
   <section class="dash-section" data-section="leave" hidden>
-    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Leave</h1></div>
-    <div class="card"><div class="empty-state">Coming soon</div></div>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Leave</h1>
+      <div class="pagehead__sub" id="lv-subtitle">Leave applications and where they sit in the Leave Approval workflow</div>
+    </div>
+    <div class="filterbar" id="lv-filters">
+      <label class="datefield">From <input type="text" id="lv-from" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="From date (dd-mm-yyyy)"></label>
+      <label class="datefield">To <input type="text" id="lv-to" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="To date (dd-mm-yyyy)"></label>
+      <div class="lv-chips" role="group" aria-label="Quick date ranges">
+        <button type="button" class="pillbtn lv-chip" data-chip="today">Today</button>
+        <button type="button" class="pillbtn lv-chip" data-chip="week">This week</button>
+        <button type="button" class="pillbtn lv-chip" data-chip="month">This month</button>
+        <button type="button" class="pillbtn lv-chip" data-chip="period">Leave period</button>
+      </div>
+    </div>
+    <div class="filterbar">
+      <input type="search" id="lv-search" placeholder="Search name, ID or application…" aria-label="Search applications">
+      <select id="lv-company" aria-label="Company"></select>
+      <select id="lv-farm" aria-label="Farm"></select>
+      <select id="lv-department" aria-label="Department"></select>
+      <select id="lv-designation" aria-label="Designation"></select>
+      <select id="lv-leave-type" aria-label="Leave Type"></select>
+      <select id="lv-status" aria-label="Status"></select>
+      <button type="button" class="pillbtn" id="lv-clear">Clear</button>
+    </div>
+    <div class="filter-message" id="lv-date-error" role="alert" hidden>From date cannot be after To date.</div>
+    <div class="kpi-grid lv-kpis">
+      <div class="kpi lv-kpi lv-kpi--head" id="lv-card-on-leave"><div class="kpi__label">On Leave</div><div class="kpi__value" id="lv-val-on-leave">–</div><div class="kpi__unit" id="lv-card-on-leave-sub">on leave</div></div>
+      <div class="kpi lv-kpi" id="lv-card-total"><div class="kpi__label">Total Applications</div><div class="kpi__value" id="lv-val-total">–</div><div class="kpi__unit">matching filters</div></div>
+      <button type="button" class="kpi lv-kpi" data-bucket="pending_verification" id="lv-card-pending-verification"><div class="kpi__label">Pending Verification</div><div class="kpi__value" id="lv-val-pending-verification">–</div><div class="kpi__unit">&nbsp;</div></button>
+      <button type="button" class="kpi lv-kpi" data-bucket="verified" id="lv-card-verified"><div class="kpi__label">Verified</div><div class="kpi__value" id="lv-val-verified">–</div><div class="kpi__unit">&nbsp;</div></button>
+      <button type="button" class="kpi lv-kpi" data-bucket="pending_approval" id="lv-card-pending-approval"><div class="kpi__label">Pending Approval</div><div class="kpi__value" id="lv-val-pending-approval">–</div><div class="kpi__unit">&nbsp;</div></button>
+      <button type="button" class="kpi lv-kpi" data-bucket="approved" id="lv-card-approved"><div class="kpi__label">Approved</div><div class="kpi__value" id="lv-val-approved">–</div><div class="kpi__unit">&nbsp;</div></button>
+    </div>
+    <div class="kpi-grid lv-kpis lv-kpis--muted">
+      <button type="button" class="kpi lv-kpi lv-kpi--muted" data-bucket="draft" id="lv-card-draft"><div class="kpi__label">Draft</div><div class="kpi__value" id="lv-val-draft">–</div><div class="kpi__unit">&nbsp;</div></button>
+      <button type="button" class="kpi lv-kpi lv-kpi--muted" data-bucket="rejected" id="lv-card-rejected"><div class="kpi__label">Rejected</div><div class="kpi__value" id="lv-val-rejected">–</div><div class="kpi__unit">&nbsp;</div></button>
+      <button type="button" class="kpi lv-kpi lv-kpi--muted" data-bucket="cancelled" id="lv-card-cancelled"><div class="kpi__label">Cancelled</div><div class="kpi__value" id="lv-val-cancelled">–</div><div class="kpi__unit">&nbsp;</div></button>
+    </div>
+    <div class="lv-charts" id="lv-charts">
+      <div class="card lv-panel" id="lv-panel-farm">
+        <h3 class="lv-panel__title">Leave days by Farm</h3>
+        <div class="lv-panel__sub" id="lv-sub-farm"></div>
+        <div class="lv-panel__chart" id="lv-chart-farm"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-department">
+        <h3 class="lv-panel__title">Leave days by Department</h3>
+        <div class="lv-panel__sub" id="lv-sub-department"></div>
+        <div class="lv-panel__chart" id="lv-chart-department"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-designation">
+        <h3 class="lv-panel__title">Leave days by Designation</h3>
+        <div class="lv-panel__sub" id="lv-sub-designation"></div>
+        <div class="lv-panel__chart" id="lv-chart-designation"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-leave-type">
+        <h3 class="lv-panel__title">Leave days by Leave Type</h3>
+        <div class="lv-panel__sub" id="lv-sub-leave-type"></div>
+        <div class="lv-panel__chart" id="lv-chart-leave-type"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-trend">
+        <h3 class="lv-panel__title">Leave days trend</h3>
+        <div class="lv-panel__sub" id="lv-sub-trend"></div>
+        <div class="lv-panel__chart" id="lv-chart-trend"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-funnel">
+        <h3 class="lv-panel__title">Workflow funnel</h3>
+        <div class="lv-panel__sub" id="lv-sub-funnel"></div>
+        <div class="lv-panel__chart" id="lv-chart-funnel"></div>
+        <div class="lv-chartnote" id="lv-funnel-note"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-ageing">
+        <h3 class="lv-panel__title">Pending ageing</h3>
+        <div class="lv-panel__sub" id="lv-sub-ageing"></div>
+        <div class="lv-panel__chart" id="lv-chart-ageing"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-next7">
+        <h3 class="lv-panel__title">Next 7 days</h3>
+        <div class="lv-panel__sub" id="lv-sub-next7"></div>
+        <div class="lv-panel__chart" id="lv-chart-next7"></div>
+        <div class="lv-people" id="lv-next7-people"></div>
+      </div>
+      <div class="card lv-panel" id="lv-panel-sick">
+        <h3 class="lv-panel__title">Sick leave by weekday</h3>
+        <div class="lv-panel__sub" id="lv-sub-sick"></div>
+        <div class="lv-panel__chart" id="lv-chart-sick"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="tablewrap">
+        <table class="roster roster--leave">
+          <thead><tr>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="name">Application ID<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th>Employee ID</th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="employee_name">Employee Name<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th>Company</th>
+            <th>Farm</th>
+            <th>Department</th>
+            <th>Designation</th>
+            <th>Leave Type</th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="from_date">From<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th>To</th>
+            <th class="num">Total Days</th>
+            <th class="num">Days in Range</th>
+            <th>Half Day</th>
+            <th aria-sort="none"><button type="button" class="sortbtn" data-sort="bucket">Status<span class="sortbtn__arrow" aria-hidden="true">↕</span></button></th>
+            <th class="num">Days in State</th>
+            <th>Posting Date</th>
+            <th>Leave Approver</th>
+            <th>Reason</th>
+          </tr></thead>
+          <tbody id="lv-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="lv-empty" hidden>No leave applications match the current filters.</div>
+      <div class="pagination">
+        <button type="button" id="lv-prev">Previous</button>
+        <span class="pagination__label" id="lv-page-label"></span>
+        <button type="button" id="lv-next">Next</button>
+      </div>
+    </div>
+    <div class="hrd-drawer-backdrop" id="lv-drawer-backdrop" hidden>
+      <aside class="hrd-drawer lv-drawer" role="dialog" aria-modal="true" aria-labelledby="lv-drawer-title">
+        <div class="hrd-drawer__head">
+          <div>
+            <h2 class="hrd-drawer__title" id="lv-drawer-title"></h2>
+            <div class="hrd-drawer__sub" id="lv-drawer-sub"></div>
+          </div>
+          <button type="button" class="pillbtn" id="lv-drawer-close" aria-label="Close">Close</button>
+        </div>
+        <div id="lv-drawer-body"></div>
+        <div class="empty-state" id="lv-drawer-empty" hidden></div>
+        <div class="lv-drawer__actions">
+          <a class="pillbtn" id="lv-drawer-app" target="_blank" rel="noopener">Open in ERPNext ↗</a>
+          <a class="pillbtn" id="lv-drawer-emp" target="_blank" rel="noopener">Open employee ↗</a>
+        </div>
+      </aside>
+    </div>
   </section>
   <section class="dash-section" data-section="attendance" hidden>
     <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Shift &amp; Attendance</h1></div>
@@ -206,5 +342,7 @@
 <script src="/assets/upande_hr/js/hr-dashboard.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-employees.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-leave-balances.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-charts.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-leave.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}
