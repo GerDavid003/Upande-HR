@@ -260,20 +260,20 @@ def _arrival_chart(records, coverage):
 
 
 def _trend_chart(day, employees, holidays):
-	"""Attendance rate for D-29..D with the same population and bucket rules per day."""
+	"""Attendance rate for D-29..D with the same bucket rules per day. The population is
+	D's (current status, joined on or before each day), not each day's own."""
 	start = add_days(day, -(TREND_DAYS - 1))
 	buckets = bucket_series(employees, start, day, holidays=holidays)
-	names = [e["name"] for e in employees]
 	joined = {e["name"]: getdate(e["date_of_joining"]) if e.get("date_of_joining") else None for e in employees}
 	status = {}
-	for chunk in _chunks(names):
-		for r in frappe.db.sql(
-			"""SELECT employee, attendance_date, status FROM `tabAttendance`
-			WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s
-				AND employee IN %(emps)s ORDER BY creation""",
-			{"from": start, "to": day, "emps": chunk},
-			as_dict=True,
-		):
+	# one window query filtered in Python: chunked `employee IN` re-scans the window per chunk
+	for r in frappe.db.sql(
+		"""SELECT employee, attendance_date, status FROM `tabAttendance`
+		WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s ORDER BY creation""",
+		{"from": start, "to": day},
+		as_dict=True,
+	):
+		if r.employee in joined:
 			status[(r.employee, getdate(r.attendance_date))] = r.status
 	points, skipped = [], []
 	for d, per_employee in buckets.items():
@@ -447,6 +447,7 @@ def get_attendance_summary(
 	return {
 		"date": str(day),
 		"is_today": day == getdate(),
+		"is_future": day > getdate(),
 		"marked": marked,
 		"cards": cards,
 		"coverage": coverage,
@@ -566,30 +567,62 @@ REASON_LIMIT = 100
 
 @frappe.whitelist()
 def get_attendance_watchlists(
-	date=None, company=None, farm=None, department=None, designation=None, shift=None, search=None
+	date=None,
+	company=None,
+	farm=None,
+	department=None,
+	designation=None,
+	shift=None,
+	search=None,
+	absentee_start=0,
+	absentee_length=ABSENTEE_LIMIT,
 ):
+	"""Watch lists for the filtered population. `absentees` is one page of the full
+	list (`absentee_start`, `absentee_length` clamped to 1..ABSENTEE_LIMIT*10), with the
+	complete count in `absentees_total`."""
 	check_hr_manager()
 	day = _day(date)
-	if shift:
-		employees, _rc = _population(day, company, farm, department, designation, shift, search)
-	else:  # no shift filter: the roll-call is not needed
-		employees = _employee_rows(company, day, _scope_filters(farm, department, designation), search)
+	employees = _employee_rows(company, day, _scope_filters(farm, department, designation), search)
+	if shift:  # only the effective shift is needed, not the whole roll-call
+		wanted = None if shift == NO_SHIFT else shift
+		shifts = effective_shifts(employees, on_date=day)
+		employees = [e for e in employees if shifts[e["name"]][0] == wanted]
 	by_name = {e["name"]: e for e in employees}
-	names = list(by_name)
 	start = add_days(day, -(TREND_DAYS - 1))
 	today = getdate()
+	absentee_start = max(cint(absentee_start), 0)
+	absentee_length = min(max(cint(absentee_length), 1), ABSENTEE_LIMIT * 10)
 
-	absentees, requests, reasons = [], [], []
-	for chunk in _chunks(names):
-		absentees += frappe.db.sql(
+	# one query over the window each, filtered in Python: chunked `employee IN`
+	# re-scans the window per chunk and is several times slower
+	absentees = [
+		r
+		for r in frappe.db.sql(
 			"""SELECT employee, COUNT(*) AS count, MAX(attendance_date) AS last_absent
 			FROM `tabAttendance`
 			WHERE docstatus = 1 AND status = 'Absent'
-				AND attendance_date BETWEEN %(from)s AND %(to)s AND employee IN %(emps)s
+				AND attendance_date BETWEEN %(from)s AND %(to)s
 			GROUP BY employee HAVING COUNT(*) >= %(min)s""",
-			{"from": start, "to": day, "emps": chunk, "min": ABSENTEE_MIN},
+			{"from": start, "to": day, "min": ABSENTEE_MIN},
 			as_dict=True,
 		)
+		if r.employee in by_name
+	]
+	reasons = [
+		r
+		for r in frappe.db.sql(
+			"""SELECT employee, employee_name, attendance_date AS date, status,
+				custom_marking_reason AS reason
+			FROM `tabAttendance`
+			WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s
+				AND IFNULL(custom_marking_reason, '') != ''""",
+			{"from": start, "to": day},
+			as_dict=True,
+		)
+		if r.employee in by_name
+	]
+	requests = []
+	for chunk in _chunks(by_name):
 		requests += frappe.db.sql(
 			"""SELECT name, employee, employee_name, reason, from_date, to_date, workflow_state,
 				custom_approver_name AS approver, creation
@@ -599,20 +632,10 @@ def get_attendance_watchlists(
 			{"from": start, "to": add_days(day, 7), "emps": chunk},
 			as_dict=True,
 		)
-		reasons += frappe.db.sql(
-			"""SELECT employee, employee_name, attendance_date AS date, status,
-				custom_marking_reason AS reason
-			FROM `tabAttendance`
-			WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s
-				AND IFNULL(custom_marking_reason, '') != '' AND employee IN %(emps)s
-			ORDER BY attendance_date DESC, name
-			LIMIT %(limit)s""",
-			{"from": start, "to": day, "emps": chunk, "limit": REASON_LIMIT},
-			as_dict=True,
-		)
 
 	absentees.sort(key=lambda r: (-r["count"], r["employee"]))
-	for r in absentees:
+	page = absentees[absentee_start : absentee_start + absentee_length]
+	for r in page:
 		e = by_name[r["employee"]]
 		r["employee_name"] = e["employee_name"]
 		r["farm"] = e.get("custom_farm")
@@ -624,8 +647,9 @@ def get_attendance_watchlists(
 	return {
 		"absentees": [
 			{k: r[k] for k in ("employee", "employee_name", "farm", "department", "count", "last_absent")}
-			for r in absentees[:ABSENTEE_LIMIT]
+			for r in page
 		],
+		"absentees_total": len(absentees),
 		"requests": requests,
 		"reasons": reasons[:REASON_LIMIT],
 	}

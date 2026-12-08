@@ -212,6 +212,21 @@ class IntegrationTestAttendanceApi(IntegrationTestCase):
 					"Employee", filters={"name": ["in", ids]}, pluck="company", ignore_permissions=True
 				)
 				self.assertTrue(set(companies) <= set(allowed), kind)
+		wl = get_attendance_watchlists(date=DAY)
+		for key in ("absentees", "requests", "reasons"):
+			ids = list({r["employee"] for r in wl[key]})
+			if ids:
+				companies = frappe.get_all(
+					"Employee", filters={"name": ["in", ids]}, pluck="company", ignore_permissions=True
+				)
+				self.assertTrue(set(companies) <= set(allowed), key)
+		self.assertGreaterEqual(wl["absentees_total"], len(wl["absentees"]))
+		frappe.set_user("Administrator")
+		in_scope = frappe.db.count("Employee", {"company": ["in", allowed], "status": "Active"})
+		frappe.set_user(RESTRICTED)
+		# joined-by-D filtering can only lower the active count
+		self.assertLessEqual(_summary()["cards"]["active"], in_scope)
+		self.assertGreater(_summary()["cards"]["active"], 0)
 		frappe.set_user("Administrator")
 		outside = frappe.get_all(
 			"Employee",
@@ -240,6 +255,7 @@ class IntegrationTestAttendanceApi(IntegrationTestCase):
 			lambda: get_attendance_filter_options(),
 			lambda: get_attendance_summary(),
 			lambda: get_attendance_exceptions("late"),
+			lambda: get_attendance_watchlists(),
 			lambda: get_employee_day("X"),
 		):
 			with self.assertRaises(frappe.PermissionError):
@@ -256,9 +272,11 @@ class IntegrationTestAttendanceApi(IntegrationTestCase):
 				call()
 
 	def test_speed(self):
+		# a date no other test queries, so no warm caches help
+		cold = str(add_days(REF_DAY, -5))
 		for label, limit, call in (
-			("summary", 2, lambda: _summary()),
-			("exceptions", 1, lambda: get_attendance_exceptions("no_clock_in", date=DAY)),
+			("summary", 2, lambda: get_attendance_summary(date=cold)),
+			("exceptions", 1, lambda: get_attendance_exceptions("no_clock_in", date=cold)),
 			("options", 1, lambda: get_attendance_filter_options()),
 		):
 			started = time.perf_counter()
@@ -417,6 +435,20 @@ class IntegrationTestAttendanceCharts(IntegrationTestCase):
 			self.assertEqual(r["count"], count)
 			self.assertEqual(r["last_absent"], last)
 
+	def test_absentees_paging_and_total(self):
+		first = get_attendance_watchlists(date=DAY)
+		total = first["absentees_total"]
+		if total <= 50:
+			self.skipTest("fewer than 51 frequent absentees in the window")
+		self.assertEqual(len(first["absentees"]), 50)
+		second = get_attendance_watchlists(date=DAY, absentee_start=50)
+		self.assertEqual(second["absentees_total"], total)
+		self.assertTrue(second["absentees"])
+		seen = {r["employee"] for r in first["absentees"]}
+		self.assertFalse(seen & {r["employee"] for r in second["absentees"]})
+		counts = [r["count"] for r in first["absentees"] + second["absentees"]]
+		self.assertEqual(counts, sorted(counts, reverse=True))
+
 	def test_requests_pending_only(self):
 		rows = get_attendance_watchlists(date=DAY)["requests"]
 		if not rows:
@@ -436,5 +468,5 @@ class IntegrationTestAttendanceCharts(IntegrationTestCase):
 
 	def test_watchlists_speed(self):
 		started = time.perf_counter()
-		get_attendance_watchlists(date=DAY)
+		get_attendance_watchlists(date=str(add_days(REF_DAY, -8)))  # a date no other test queries
 		self.assertLess(time.perf_counter() - started, 1)

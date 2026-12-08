@@ -9,7 +9,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 import frappe
-from frappe.utils import add_days, date_diff, getdate
+from frappe.utils import date_diff, getdate
 from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
 
 from upande_hr.api.hr_dashboard_employees import effective_shifts
@@ -29,7 +29,7 @@ def _chunks(items, size=1000):
 
 
 def _days(from_date, to_date):
-	return [add_days(from_date, i) for i in range(date_diff(to_date, from_date) + 1)]
+	return [from_date + timedelta(days=i) for i in range(date_diff(to_date, from_date) + 1)]
 
 
 def _holiday_map(employees, from_date, to_date):
@@ -55,35 +55,41 @@ def _leave_map(names, from_date, to_date):
 	"""
 	on_leave = defaultdict(dict)
 	half_day = {}
-	for chunk in _chunks(names):
-		apps = frappe.db.sql(
-			"""SELECT employee, leave_type, from_date, to_date, half_day_date
-			FROM `tabLeave Application`
-			WHERE docstatus = 1 AND status = 'Approved'
-				AND from_date <= %(to)s AND to_date >= %(from)s AND employee IN %(emps)s""",
-			{"from": from_date, "to": to_date, "emps": chunk},
-			as_dict=True,
-		)
-		for app in apps:
-			half = getdate(app.half_day_date) if app.half_day_date else None
-			start, end = max(getdate(app.from_date), from_date), min(getdate(app.to_date), to_date)
-			for day in _days(start, end):
-				if day == half:
-					half_day[(app.employee, day)] = app.leave_type
-				else:
-					on_leave[app.employee][day] = app.leave_type
-		att = frappe.db.sql(
-			"""SELECT employee, attendance_date FROM `tabAttendance`
-			WHERE docstatus = 1 AND status = 'On Leave'
-				AND attendance_date BETWEEN %(from)s AND %(to)s AND employee IN %(emps)s""",
-			{"from": from_date, "to": to_date, "emps": chunk},
-			as_dict=True,
-		)
-		for row in att:
-			day = getdate(row.attendance_date)
-			# the leave's own On Leave attendance must not cancel its half-day exception
-			if (row.employee, day) not in half_day:
-				on_leave[row.employee].setdefault(day, None)
+	wanted = set(names)
+	# one query over the window each, filtered in Python: a chunked `employee IN`
+	# re-scans the whole window per chunk and is several times slower
+	apps = frappe.db.sql(
+		"""SELECT employee, leave_type, from_date, to_date, half_day_date
+		FROM `tabLeave Application`
+		WHERE docstatus = 1 AND status = 'Approved'
+			AND from_date <= %(to)s AND to_date >= %(from)s""",
+		{"from": from_date, "to": to_date},
+		as_dict=True,
+	)
+	for app in apps:
+		if app.employee not in wanted:
+			continue
+		half = getdate(app.half_day_date) if app.half_day_date else None
+		start, end = max(getdate(app.from_date), from_date), min(getdate(app.to_date), to_date)
+		for day in _days(start, end):
+			if day == half:
+				half_day[(app.employee, day)] = app.leave_type
+			else:
+				on_leave[app.employee][day] = app.leave_type
+	att = frappe.db.sql(
+		"""SELECT employee, attendance_date FROM `tabAttendance`
+		WHERE docstatus = 1 AND status = 'On Leave'
+			AND attendance_date BETWEEN %(from)s AND %(to)s""",
+		{"from": from_date, "to": to_date},
+		as_dict=True,
+	)
+	for row in att:
+		if row.employee not in wanted:
+			continue
+		day = getdate(row.attendance_date)
+		# the leave's own On Leave attendance must not cancel its half-day exception
+		if (row.employee, day) not in half_day:
+			on_leave[row.employee].setdefault(day, None)
 	return on_leave, half_day
 
 

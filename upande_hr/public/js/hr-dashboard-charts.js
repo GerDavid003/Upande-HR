@@ -288,7 +288,7 @@
 				var x = left + i * band + (band - bw) / 2;
 				bars.push(h > 0 ? svgEl("path", { d: barPath(x, top + plotH - h, bw, h, "up"), "class": "hrd-chart__mark" }, ctx.svg) : null);
 				if (i % labelStep === 0) {
-					var lab = text(ctx.svg, left + i * band + band / 2, H - 8, labelStep > 1 ? String(r.label) : truncate(r.label, band - 4), "middle");
+					var lab = text(ctx.svg, left + i * band + band / 2, H - 8, labelStep > 1 ? (r.label == null ? "" : String(r.label)) : truncate(r.label, band - 4), "middle");
 					var t = svgEl("title", {}, lab);
 					t.textContent = r.label;
 				}

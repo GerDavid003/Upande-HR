@@ -3,6 +3,7 @@
 	if (!window.HRDash) return;
 	var H = window.HRDash;
 	var PAGE_LENGTH = 50;
+	var ABSENTEE_PAGE = 50;
 	var NO_SHIFT = "__no_shift__";
 	var DEFAULT_SUBTITLE = "Daily roll call: who is expected, who clocked in, and who needs follow-up";
 	var DATE_FORMAT_ERROR = "Enter a date as dd-mm-yyyy";
@@ -10,6 +11,7 @@
 	var LOAD_ERROR = "Could not load attendance data. Please refresh and try again.";
 	var TABLE_ERROR = "Could not load this list. Try again.";
 	var NOT_MARKED = "Marked after each shift ends";
+	var NO_PUNCHES_YET = "No punches yet";
 	var KINDS = ["no_clock_in", "no_clock_out", "late", "left_early", "absent", "no_shift", "day_off_clock_in", "week_off", "on_leave"];
 	var KIND_LABELS = {
 		no_clock_in: "No clock-in", no_clock_out: "No clock-out", late: "Late", left_early: "Left early", absent: "Absent",
@@ -39,7 +41,7 @@
 	var els = {};
 	var state = {
 		start: 0, total: 0, kind: KINDS[0], date: "", isToday: false,
-		requestId: 0, summaryId: 0, watchId: 0, optionsRequestId: 0, detailId: 0, watchFailed: false,
+		requestId: 0, summaryId: 0, watchId: 0, optionsRequestId: 0, detailId: 0, watchFailed: false, absStart: 0, absTotal: 0,
 		optionsFailed: false, summaryFailed: false, tableFailed: false, lastFocus: null,
 	};
 
@@ -194,7 +196,10 @@
 		KINDS.forEach(function (k) { $("hra-count-" + k).textContent = num(c[k]); });
 		state.isToday = !!data.is_today;
 		sub("no_clock_out", "clocked in, no OUT punch" + (data.is_today ? " so far" : ""));
-		if (data.marked) {
+		if (data.is_future) {
+			sub("present", NO_PUNCHES_YET);
+			sub("absent", NO_PUNCHES_YET);
+		} else if (data.marked) {
 			sub("present", "WFH " + num(c.present_wfh) + " · Half day " + num(c.present_half_day) + " · " + num(c.present_day_off) + " on a day off");
 			sub("absent", pct(c.absence_rate) + " of expected");
 		} else {
@@ -221,6 +226,7 @@
 
 	function renderCoverage(rows) {
 		els.coverageBody.innerHTML = (rows || []).map(coverageRow).join("");
+		ensureShiftOptions(rows);
 		els.coverageEmpty.textContent = "No employees match the current filters.";
 		els.coverageEmpty.hidden = !!(rows && rows.length);
 	}
@@ -305,7 +311,7 @@
 		var arrival = ch.arrival || {};
 		chartSub("arrival", "People by first clock-in, 30-minute slots, " + day + ". Dashed lines mark shift start times.");
 		C.column(chartEl("arrival"), arrival.points, {
-			valueFormat: peopleFmt, markers: arrival.markers || [], emptyText: "Nobody has clocked in on " + day,
+			valueFormat: peopleFmt, markers: arrival.markers || [], emptyText: summary.is_future ? NO_PUNCHES_YET : "Nobody has clocked in on " + day,
 			tableCaption: "Arrival curve",
 		});
 
@@ -347,7 +353,11 @@
 	function buildWatch() {
 		els.watch.innerHTML = WATCH.map(function (w) {
 			return '<div class="card hra-panel" id="hra-watch-' + w[0] + '"><h3 class="lv-panel__title">' + H.esc(w[1]) + "</h3>" +
-				'<div class="lv-panel__sub">' + H.esc(w[2]) + '</div><div class="tablewrap" id="hra-watch-body-' + w[0] + '"></div></div>';
+				'<div class="lv-panel__sub">' + H.esc(w[2]) + '</div><div class="tablewrap" id="hra-watch-body-' + w[0] + '"></div>' +
+				(w[0] === "absentees"
+					? '<div class="pagination" id="hra-abs-pager" hidden><button type="button" id="hra-abs-prev">Previous</button>' +
+						'<span class="pagination__label" id="hra-abs-label"></span><button type="button" id="hra-abs-next">Next</button></div>'
+					: "") + "</div>";
 		}).join("");
 	}
 
@@ -362,7 +372,17 @@
 		}).join("") + "</tr></thead><tbody>" + rows.map(rowFn).join("") + "</tbody></table>";
 	}
 
+	function setAbsPager(shown) {
+		var first = shown ? state.absStart + 1 : 0;
+		var last = state.absStart + shown;
+		$("hra-abs-pager").hidden = state.absTotal <= ABSENTEE_PAGE;
+		$("hra-abs-label").textContent = shown ? first + "–" + last + " of " + num(state.absTotal) : "0 of 0";
+		$("hra-abs-prev").disabled = state.absStart <= 0;
+		$("hra-abs-next").disabled = !shown || last >= state.absTotal;
+	}
+
 	function renderWatchlists(data) {
+		state.absTotal = data.absentees_total || 0;
 		var cells = {
 			absentees: watchTable([["Employee ID"], ["Name"], ["Farm"], ["Department"], ["Absences", 1], ["Last absent"]], data.absentees || [], function (r) {
 				return "<tr><td>" + empLink(r.employee) + "</td><td>" + H.dash(r.employee_name) + "</td><td>" + H.dash(r.farm) + "</td><td>" +
@@ -380,20 +400,27 @@
 			}, WATCH[2][3]),
 		};
 		WATCH.forEach(function (w) { $("hra-watch-body-" + w[0]).innerHTML = cells[w[0]]; });
+		setAbsPager((data.absentees || []).length);
 	}
 
-	function loadWatchlists() {
+	function loadWatchlists(absStart) {
 		if (!datesValid()) return;
 		var id = ++state.watchId;
 		state.watchFailed = false;
-		H.apiCall("hr_dashboard_attendance.get_attendance_watchlists", filterParams())
+		var p = filterParams();
+		if (absStart > 0 && state.date) p.date = state.date;
+		p.absentee_start = absStart || 0;
+		p.absentee_length = ABSENTEE_PAGE;
+		H.apiCall("hr_dashboard_attendance.get_attendance_watchlists", p)
 			.then(function (data) {
 				if (id !== state.watchId) return;
+				state.absStart = p.absentee_start;
 				renderWatchlists(data || {});
 			})
 			.catch(function () {
 				if (id !== state.watchId) return;
 				state.watchFailed = true;
+				$("hra-abs-pager").hidden = true;
 				WATCH.forEach(function (w) {
 					$("hra-watch-body-" + w[0]).innerHTML = '<div class="empty-state">Could not load this list. Try again.</div>';
 				});
@@ -453,8 +480,10 @@
 		if (!datesValid()) return;
 		var id = ++state.requestId;
 		state.tableFailed = false;
-		state.date = isoValue();
+		// paging keeps the date the cards show, even if the input was edited since
+		state.date = (start > 0 && state.date) || isoValue();
 		var p = filterParams();
+		p.date = state.date;
 		p.kind = state.kind;
 		p.start = start;
 		p.page_length = PAGE_LENGTH;
@@ -490,6 +519,20 @@
 		add("", "All Shifts");
 		(shifts || []).forEach(function (s) { add(s.value, s.label); });
 		setSelect(els.shift, current);
+	}
+
+	// the options list is built for today; add any shift that was effective on the chosen date
+	function ensureShiftOptions(rows) {
+		var have = {};
+		Array.prototype.forEach.call(els.shift.options, function (o) { have[o.value] = true; });
+		(rows || []).forEach(function (r) {
+			if (!r.shift || r.shift === NO_SHIFT || have[r.shift]) return;
+			var el = document.createElement("option");
+			el.value = r.shift;
+			el.textContent = r.shift;
+			els.shift.appendChild(el);
+			have[r.shift] = true;
+		});
 	}
 
 	function applyScopedOptions(o) {
@@ -550,12 +593,12 @@
 		var punches = d.punches || [];
 		if (!punches.length) return '<div class="lv-block"><h3 class="lv-block__title">Punches</h3><div class="pagehead__sub">No punches for this day.</div></div>';
 		return '<div class="lv-block"><h3 class="lv-block__title">Punches</h3><table class="hra-punches"><thead><tr>' +
-			"<th>Time</th><th>IN/OUT</th><th>Device</th><th>Attendance</th></tr></thead><tbody>" +
+			"<th>Time</th><th>IN/OUT</th><th>Device</th><th>Shift</th><th>Attendance</th></tr></thead><tbody>" +
 			punches.map(function (p) {
 				var att = p.attendance
 					? '<a class="rowlink" href="/app/attendance/' + encodeURIComponent(p.attendance) + '" target="_blank" rel="noopener">' + H.esc(p.attendance) + "</a>"
 					: "–";
-				return "<tr><td>" + timeHtml(p.time, d.date) + "</td><td>" + H.dash(p.log_type) + "</td><td>" + H.dash(p.device_id) + "</td><td>" + att + "</td></tr>";
+				return "<tr><td>" + timeHtml(p.time, d.date) + "</td><td>" + H.dash(p.log_type) + "</td><td>" + H.dash(p.device_id) + "</td><td>" + H.dash(p.shift) + "</td><td>" + att + "</td></tr>";
 			}).join("") + "</tbody></table></div>";
 	}
 
@@ -605,7 +648,7 @@
 		els.drawerEmpty.hidden = true;
 		els.backdrop.hidden = false;
 		els.drawerClose.focus();
-		H.apiCall("hr_dashboard_attendance.get_employee_day", { employee: emp, date: isoValue() })
+		H.apiCall("hr_dashboard_attendance.get_employee_day", { employee: emp, date: state.date || isoValue() })
 			.then(function (d) {
 				if (id !== state.detailId) return;
 				renderDetail(d || {});
@@ -654,6 +697,8 @@
 		els.clear.addEventListener("click", clearFilters);
 		els.prev.addEventListener("click", function () { loadTable(Math.max(0, state.start - PAGE_LENGTH)); });
 		els.next.addEventListener("click", function () { loadTable(state.start + PAGE_LENGTH); });
+		$("hra-abs-prev").addEventListener("click", function () { loadWatchlists(Math.max(0, state.absStart - ABSENTEE_PAGE)); });
+		$("hra-abs-next").addEventListener("click", function () { loadWatchlists(state.absStart + ABSENTEE_PAGE); });
 		Array.prototype.forEach.call(document.querySelectorAll("#hra-filters .hra-chip"), function (b) {
 			b.addEventListener("click", function () { showDate(chipDate(b.getAttribute("data-chip"))); reload(); });
 		});
