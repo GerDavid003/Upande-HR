@@ -7,13 +7,17 @@ Self-contained: builds its own grade, holiday list, employees, allocations and
 attendance on the site's first company, and rolls everything back after each test. It
 does not use HRMSTestSuite, whose bootstrap needs a clean "_Test Company" fiscal-year
 setup that sites restored from live data do not have.
+
+Every test employee is Present on every day of PRESENT_FROM..PRESENT_TO unless a test
+says otherwise (mark_absent, mark, unmark), the way auto-attendance leaves a normal week:
+a day with no Attendance at all counts towards the outage guard.
 """
 
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, getdate, today
+from frappe.utils import add_days, date_diff, getdate, today
 
 from upande_hr.attendance import absent_deduction as ad
 from upande_hr.attendance.absence_email_templates import TEMPLATES
@@ -26,7 +30,6 @@ from upande_hr.attendance.absence_settings import (
 	LWP_LEAVE_TYPE,
 	NOTIFY,
 	ON_INSUFFICIENT,
-	SINGLE_SCAN,
 	SKIP_AND_FLAG,
 	START_DATE,
 	validate_hr_settings,
@@ -35,9 +38,7 @@ from upande_hr.attendance.absence_settings import (
 GRADE = "_Test ALD Full time staff"
 OTHER_GRADE = "_Test ALD Casuals"
 HOLIDAY_LIST = "_Test ALD Holidays"
-NIGHT_SHIFT = "_Test ALD Night 22-06"
-STRICT_SHIFT = "_Test ALD Day Strict 07-16"
-ALTERNATING_SHIFT = "_Test ALD Chef Alternating 06-15"
+MOD_LIST = "_Test ALD MOD Off Days"
 AL = "_Test ALD Annual Leave"
 LWP = "_Test ALD Leave Without Pay"
 
@@ -46,6 +47,8 @@ MONDAY = add_days(getdate(today()), -getdate(today()).weekday() - 28)
 TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = (add_days(MONDAY, i) for i in range(1, 7))
 HOLIDAY = THURSDAY
 START = add_days(MONDAY, -60)
+# Covers every window the tests run, the Friday preview's and the next weeks' runs included.
+PRESENT_FROM, PRESENT_TO = add_days(MONDAY, -21), add_days(SUNDAY, 14)
 
 
 class TestAbsentDeduction(IntegrationTestCase):
@@ -53,6 +56,7 @@ class TestAbsentDeduction(IntegrationTestCase):
 		frappe.db.savepoint("ald_test")
 		frappe.set_user("Administrator")
 		frappe.local.flags.pop("has_gate_pass", None)
+		frappe.local.flags.pop("ald_request_final_states", None)
 		self.company = frappe.db.get_value("Company", {}, "name", order_by="creation")
 		make_masters(self.company)
 		configure(
@@ -60,7 +64,6 @@ class TestAbsentDeduction(IntegrationTestCase):
 				ENABLED: 1,
 				START_DATE: START,
 				LEAVE_TYPE: AL,
-				SINGLE_SCAN: 0,
 				ON_INSUFFICIENT: SKIP_AND_FLAG,
 				LWP_LEAVE_TYPE: LWP,
 				NOTIFY: 1,
@@ -71,8 +74,8 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.hr_manager_doc = frappe.get_doc("User", self.hr_manager)
 		self.employee = make_employee(self.company, GRADE, "Full")
 		allocate(self.employee, AL, 5)
-		# Present colleagues, so the outage guard (more than half of the grade Absent on
-		# a date) stays out of the way of tests that are not about it.
+		# Present colleagues, so the outage guard (more than half of the grade Absent, or
+		# with no Attendance, on a date) stays out of the way of tests that are not about it.
 		self.bystanders = [make_employee(self.company, GRADE, f"Bystander {i}", hla=False) for i in range(4)]
 
 		# Render the shipped wording, not whatever HR has edited on this site.
@@ -83,9 +86,20 @@ class TestAbsentDeduction(IntegrationTestCase):
 		mailer.start()
 		self.addCleanup(mailer.stop)
 
+		# Error Log is a MyISAM table: a real insert survives the rollback in tearDown.
+		self.errors = []
+		logger = patch("frappe.log_error", side_effect=lambda *a, **kw: self.errors.append(kw))
+		logger.start()
+		self.addCleanup(logger.stop)
+		# ...and so may an outage date logged by an earlier run of these tests.
+		logged = patch.object(ad, "is_outage_logged", return_value=False)
+		logged.start()
+		self.addCleanup(logged.stop)
+
 	def tearDown(self):
 		frappe.db.rollback(save_point="ald_test")
 		frappe.local.flags.pop("has_gate_pass", None)
+		frappe.local.flags.pop("ald_request_final_states", None)
 
 	def run_week(self, dry_run=0, **kw):
 		return ad._run(MONDAY, SUNDAY, dry_run=dry_run, **kw)
@@ -138,7 +152,10 @@ class TestAbsentDeduction(IntegrationTestCase):
 		allocate(casual, AL, 2)
 		mark_absent(casual, TUESDAY)
 		configure({}, grades=[])
-		[row] = self.rows_for(self.run_week(), casual)
+		# Every employee on the site is in scope now, most with no Attendance in a test week;
+		# the outage guard is not what this test is about.
+		with patch.object(ad, "OUTAGE_SHARE", 1):
+			[row] = self.rows_for(self.run_week(), casual)
 		self.assertEqual(row.action, ad.ACTION_DEDUCT)
 
 	def test_exempt_employee_is_never_processed(self):
@@ -175,6 +192,13 @@ class TestAbsentDeduction(IntegrationTestCase):
 		frappe.db.set_value("Employee", self.employee, "date_of_joining", TUESDAY)
 		result = self.run_week()
 		self.assertEqual([r.absence_date for r in self.rows_for(result, self.employee)], [WEDNESDAY])
+
+	def test_inactive_employee_is_never_processed(self):
+		mark_absent(self.employee, TUESDAY)
+		for status in ("Left", "Inactive", "Suspended"):
+			frappe.db.set_value("Employee", self.employee, "status", status)
+			result = self.run_week(dry_run=1)
+			self.assertEqual(self.rows_for(result, self.employee), [], status)
 
 	# --- exclusions ---------------------------------------------------------------
 
@@ -243,18 +267,52 @@ class TestAbsentDeduction(IntegrationTestCase):
 		[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
 		self.assertEqual(row.action, ad.ACTION_DEDUCT)
 
-	def test_attendance_request_excluded(self):
+	def test_pending_attendance_request_excuses(self):
 		mark_absent(self.employee, TUESDAY)
-		raw_insert(
+		request = raw_insert(
 			"Attendance Request",
 			employee=self.employee,
 			company=self.company,
 			from_date=MONDAY,
 			to_date=WEDNESDAY,
 			reason="On Duty",
-			docstatus=1,
+			docstatus=0,
 		)
 		self.assert_excused(TUESDAY, "Attendance Request")
+
+		# Submitted or cancelled, it no longer excuses: on submit HRMS rewrites the day's
+		# Attendance, so an Absent still standing is HR's correction.
+		for docstatus in (1, 2):
+			frappe.db.set_value("Attendance Request", request, "docstatus", docstatus)
+			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
+			self.assertEqual(row.action, ad.ACTION_DEDUCT, docstatus)
+
+	def test_attendance_request_in_a_final_workflow_state_does_not_excuse(self):
+		mark_absent(self.employee, TUESDAY)
+		raw_insert(
+			"Attendance Request",
+			employee=self.employee,
+			company=self.company,
+			from_date=TUESDAY,
+			to_date=TUESDAY,
+			reason="Work From Home",
+			docstatus=0,
+		)
+		# Stand-in for an active workflow whose final (no way out) states hold this draft.
+		# A real Workflow adds a column, i.e. DDL, which would commit the test transaction.
+		with patch.object(
+			ad, "get_attendance_request_final_states", return_value=("reason", ["Work From Home"])
+		):
+			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
+		self.assertEqual(row.action, ad.ACTION_DEDUCT)
+		with patch.object(ad, "get_attendance_request_final_states", return_value=("reason", ["On Duty"])):
+			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
+		self.assertEqual((row.action, row.reason), (ad.ACTION_EXCUSED, "Attendance Request"))
+
+	def test_no_workflow_means_every_draft_is_pending(self):
+		if frappe.db.exists("Workflow", {"document_type": "Attendance Request", "is_active": 1}):
+			self.skipTest("This site has an Attendance Request workflow")
+		self.assertEqual(ad.get_attendance_request_final_states(), (None, []))
 
 	def test_approved_leave_excluded(self):
 		mark_absent(self.employee, TUESDAY)
@@ -270,9 +328,58 @@ class TestAbsentDeduction(IntegrationTestCase):
 		)
 		self.assert_excused(TUESDAY, "Leave Application")
 
+	def test_open_leave_application_excuses(self):
+		"""Hellen, Altura 4-5 Dec 2026: Absent Attendance and an Open Annual Leave application."""
+		mark_absent(self.employee, TUESDAY)
+		application = raw_insert(
+			"Leave Application",
+			employee=self.employee,
+			company=self.company,
+			leave_type=LWP,  # any leave type
+			from_date=TUESDAY,
+			to_date=TUESDAY,
+			status="Open",
+			docstatus=0,
+		)
+		self.assert_excused(TUESDAY, "Leave Application")
+
+		for status, docstatus in (("Rejected", 1), ("Cancelled", 0), ("Open", 2)):
+			frappe.db.set_value("Leave Application", application, {"status": status, "docstatus": docstatus})
+			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
+			self.assertEqual(row.action, ad.ACTION_DEDUCT, (status, docstatus))
+
+	def test_mod_off_day_on_the_assigned_list_is_excused(self):
+		"""The list in force on the date, through Holiday List Assignment, decides."""
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": MOD_LIST,
+				"from_date": add_days(START, -30),
+				"to_date": add_days(today(), 30),
+				"holidays": [{"holiday_date": WEDNESDAY, "description": "MOD OFF", "weekly_off": 1}],
+			}
+		).insert()
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List Assignment",
+				"applicable_for": "Employee",
+				"assigned_to": self.employee,
+				"holiday_list": MOD_LIST,
+				"from_date": MONDAY,
+			}
+		).submit()
+		for day in (WEDNESDAY, HOLIDAY):
+			mark_absent(self.employee, day)
+		result = self.run_week(dry_run=1)
+		[wed] = self.rows_for(result, self.employee, WEDNESDAY)
+		[thu] = self.rows_for(result, self.employee, HOLIDAY)
+		self.assertEqual((wed.action, wed.reason), (ad.ACTION_EXCUSED, "Holiday / Weekly Off"))
+		# Thursday is a holiday on the old list only; the MOD list is in force since Monday.
+		self.assertEqual(thu.action, ad.ACTION_DEDUCT)
+
 	# --- detection ----------------------------------------------------------------
 
-	def test_no_scan_deducts(self):
+	def test_absent_attendance_deducts(self):
 		attendance = mark_absent(self.employee, TUESDAY)
 		[row] = self.rows_for(self.run_week(), self.employee)
 
@@ -282,8 +389,9 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.assertEqual((leave.docstatus, leave.status, leave.leave_type), (1, "Approved", AL))
 		self.assertEqual(leave.custom_auto_deducted, 1)
 		self.assertEqual(leave.total_leave_days, 1)
-		self.assertIn("Auto-deducted: absent on", leave.description)
-		self.assertIn("(no clock-in/out recorded)", leave.description)
+		self.assertIn("Auto-deducted: marked Absent on", leave.description)
+		self.assertIn(ad.NO_EXCUSE, leave.description)
+		self.assertEqual(row.reason, f"Absent, {ad.NO_EXCUSE}.")
 
 		log = frappe.get_doc(ad.LOG, {"employee": self.employee, "absence_date": TUESDAY})
 		self.assertEqual(
@@ -293,98 +401,72 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Attendance", attendance, "status"), "On Leave")
 
 		[mail] = self.sent
+		self.assertIn(f"a working day with {ad.NO_EXCUSE}.", mail["message"])
 		self.assertIn("1 full day", mail["message"])
 		self.assertIn("<b>4.0</b>", mail["message"])
 		self.assertIn("contact HR", mail["message"])
 		self.assertIn("Deduction email sent", log.notification)
 
-	def test_single_scan_excuses_when_setting_off(self):
-		mark_absent(self.employee, TUESDAY)
-		checkin(self.employee, f"{TUESDAY} 07:02:00", "IN")
-		self.assert_excused(TUESDAY, "Employee Checkin")
-
-	def test_single_scan_deducts_when_setting_on(self):
-		frappe.db.set_single_value("HR Settings", SINGLE_SCAN, 1)
-		mark_absent(self.employee, TUESDAY)
-		mark_absent(self.employee, WEDNESDAY)
-		checkin(self.employee, f"{TUESDAY} 07:02:00", "IN")
-		checkin(self.employee, f"{WEDNESDAY} 07:02:00", "IN")
-		checkin(self.employee, f"{WEDNESDAY} 16:01:00", "OUT")
+	def test_only_absent_is_deducted(self):
+		for day, status in (
+			(MONDAY, "Present"),
+			(TUESDAY, "Half Day"),
+			(WEDNESDAY, "Work From Home"),
+			(FRIDAY, "On Leave"),
+			(SATURDAY, "Absent"),
+		):
+			mark(self.employee, day, status)
 		result = self.run_week()
-		[tue] = self.rows_for(result, self.employee, TUESDAY)
-		[wed] = self.rows_for(result, self.employee, WEDNESDAY)
-		self.assertEqual(tue.action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.IN_ONLY, tue.reason)
-		self.assertEqual((wed.action, wed.reason), (ad.ACTION_EXCUSED, "Employee Checkin"))
+		self.assertEqual(
+			[(r.absence_date, r.action) for r in self.rows_for(result, self.employee)],
+			[(SATURDAY, ad.ACTION_DEDUCT)],
+		)
+		self.assertEqual([r for r in result["no_attendance"] if r.employee == self.employee], [])
 
-	def test_night_shift_across_midnight_not_a_false_positive(self):
-		frappe.db.set_single_value("HR Settings", SINGLE_SCAN, 1)
-		assign_shift(self.employee, NIGHT_SHIFT, START)
-		mark_absent(self.employee, TUESDAY, shift=NIGHT_SHIFT)
-		mark_absent(self.employee, WEDNESDAY, shift=NIGHT_SHIFT)
-		checkin(self.employee, f"{TUESDAY} 21:55:00", "IN")
-		checkin(self.employee, f"{WEDNESDAY} 06:04:00", "OUT")  # Tuesday's shift, after midnight
+	def test_no_attendance_is_listed_not_deducted(self):
+		unmark(self.employee, TUESDAY)
+		unmark(self.employee, WEDNESDAY)
+		mark(self.employee, WEDNESDAY, "Absent", docstatus=0)  # saved, never submitted
+		unmark(self.employee, HOLIDAY)  # a holiday: nothing to mark
+		unmark(self.employee, FRIDAY)
+		raw_insert(  # Friday is already in hand
+			"Leave Application",
+			employee=self.employee,
+			company=self.company,
+			leave_type=AL,
+			from_date=FRIDAY,
+			to_date=FRIDAY,
+			status="Open",
+			docstatus=0,
+		)
 
-		result = self.run_week(dry_run=1)
-		[tue] = self.rows_for(result, self.employee, TUESDAY)
-		[wed] = self.rows_for(result, self.employee, WEDNESDAY)
-		self.assertEqual((tue.action, tue.reason), (ad.ACTION_EXCUSED, "Employee Checkin"))
-		# The 06:04 OUT belongs to Tuesday's shift, so Wednesday's has no scan at all.
-		self.assertEqual(wed.action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.NO_SCAN, wed.reason)
+		result = self.run_week()
+		self.assertEqual(self.rows_for(result, self.employee), [])
+		self.assertFalse(frappe.db.exists("Leave Application", {"employee": self.employee, "docstatus": 1}))
+		self.assertEqual(
+			[(r.employee, r.date, r.reason) for r in result["no_attendance"]],
+			[(self.employee, TUESDAY, ad.NO_ATTENDANCE), (self.employee, WEDNESDAY, ad.DRAFT_ATTENDANCE)],
+		)
+		self.assertEqual(result["counts"], {ad.NO_ATTENDANCE: 2})
+		self.assertEqual(
+			ad.log_summary(result)["no_attendance"],
+			[
+				(self.employee, str(TUESDAY), ad.NO_ATTENDANCE),
+				(self.employee, str(WEDNESDAY), ad.DRAFT_ATTENDANCE),
+			],
+		)
+		# A one-employee run lists only that employee's days.
+		unmark(self.bystanders[0], TUESDAY)
+		self.assertEqual(
+			[r.employee for r in self.run_week(dry_run=1, employee=self.employee)["no_attendance"]],
+			[self.employee, self.employee],
+		)
 
-		# Without the shift (calendar day) Tuesday would be a lone IN, i.e. deducted.
-		self.assertEqual(ad.get_scan(self.employee, TUESDAY, shift=None)[0], ad.FULL_SCAN)
-		frappe.db.delete("Shift Assignment", {"employee": self.employee})
-		self.assertEqual(ad.get_scan(self.employee, TUESDAY)[0], ad.IN_ONLY)
-
-	def test_strict_log_type_shift_in_without_out_is_a_single_scan(self):
-		"""Altura Day Shift: Strictly based on Log Type."""
-		frappe.db.set_single_value("HR Settings", SINGLE_SCAN, 1)
-		assign_shift(self.employee, STRICT_SHIFT, START)
-		for day in (MONDAY, TUESDAY, WEDNESDAY, FRIDAY):
-			mark_absent(self.employee, day)
-		checkin(self.employee, f"{MONDAY} 06:55:00", "IN")  # IN, no OUT
-		checkin(self.employee, f"{TUESDAY} 06:55:00", "IN")
-		checkin(self.employee, f"{TUESDAY} 16:05:00", "OUT")
-		checkin(self.employee, f"{WEDNESDAY} 16:05:00", "OUT")  # OUT, no IN
-		checkin(self.employee, f"{FRIDAY} 06:55:00", None)  # untyped: ignored under strict
-		checkin(self.employee, f"{FRIDAY} 16:05:00", None)
-
-		result = self.run_week(dry_run=1)
-		row = {r.absence_date: r for r in self.rows_for(result, self.employee)}
-		self.assertEqual(row[MONDAY].action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.IN_ONLY, row[MONDAY].reason)
-		self.assertEqual((row[TUESDAY].action, row[TUESDAY].reason), (ad.ACTION_EXCUSED, "Employee Checkin"))
-		self.assertEqual(row[WEDNESDAY].action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.OUT_ONLY, row[WEDNESDAY].reason)
-		self.assertEqual(row[FRIDAY].action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.UNTYPED_SCANS, row[FRIDAY].reason)
-
-		# Setting off (TSH): any scan excuses the day.
-		frappe.db.set_single_value("HR Settings", SINGLE_SCAN, 0)
-		result = self.run_week(dry_run=1)
-		self.assertEqual({r.action for r in self.rows_for(result, self.employee)}, {ad.ACTION_EXCUSED})
-
-	def test_alternating_shift_odd_count_is_a_single_scan(self):
-		"""Altura Chef shifts: Alternating entries; log types are ignored."""
-		frappe.db.set_single_value("HR Settings", SINGLE_SCAN, 1)
-		assign_shift(self.employee, ALTERNATING_SHIFT, START)
-		for day in (MONDAY, TUESDAY, WEDNESDAY):
-			mark_absent(self.employee, day)
-		checkin(self.employee, f"{MONDAY} 05:58:00", "IN")  # 1 scan
-		checkin(self.employee, f"{TUESDAY} 05:58:00", "IN")  # 2 scans, both typed IN
-		checkin(self.employee, f"{TUESDAY} 15:03:00", "IN")
-		for time in ("05:58:00", "10:00:00", "11:00:00"):  # 3 scans
-			checkin(self.employee, f"{WEDNESDAY} {time}", None)
-
-		result = self.run_week(dry_run=1)
-		row = {r.absence_date: r for r in self.rows_for(result, self.employee)}
-		self.assertEqual(row[MONDAY].action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.SINGLE_SCAN, row[MONDAY].reason)
-		self.assertEqual((row[TUESDAY].action, row[TUESDAY].reason), (ad.ACTION_EXCUSED, "Employee Checkin"))
-		self.assertEqual(row[WEDNESDAY].action, ad.ACTION_DEDUCT)
-		self.assertIn(ad.UNPAIRED_SCANS.format(3), row[WEDNESDAY].reason)
+	def test_module_never_reads_employee_checkin(self):
+		with patch.object(frappe, "get_all", wraps=frappe.get_all) as get_all:
+			mark_absent(self.employee, TUESDAY)
+			self.run_week(dry_run=1)
+		self.assertNotIn("Employee Checkin", {c.args[0] for c in get_all.call_args_list if c.args})
 
 	# --- balance ------------------------------------------------------------------
 
@@ -456,6 +538,7 @@ class TestAbsentDeduction(IntegrationTestCase):
 		)
 
 		# Manual leave applications are unaffected: Annual Leave can still go negative by hand.
+		unmark(poor, FRIDAY)  # HRMS refuses leave over a Present day
 		frappe.get_doc(
 			{
 				"doctype": "Leave Application",
@@ -632,12 +715,14 @@ class TestAbsentDeduction(IntegrationTestCase):
 		mark_absent(self.employee, WEDNESDAY)  # 1 of 6: a normal day
 
 		result = self.run_week()
-		self.assertEqual(result["outage_dates"], {str(TUESDAY): "4 of 6"})
+		self.assertEqual(result["outage_dates"], {str(TUESDAY): "4 of 6 Absent"})
 		tue = [r for r in result["rows"] if r.absence_date == TUESDAY]
 		self.assertEqual(len(tue), 4)
 		for row in tue:
 			self.assertEqual((row.action, row.status), (ad.ACTION_FLAG, ad.FLAGGED))
-			self.assertIn("Outage guard: 4 of 6", row.reason)
+			self.assertIn(
+				"Outage guard: 4 of the 6 in-scope employees working that day are Absent", row.reason
+			)
 		self.assertFalse(
 			frappe.db.exists("Leave Application", {"from_date": TUESDAY, "custom_auto_deducted": 1})
 		)
@@ -647,10 +732,57 @@ class TestAbsentDeduction(IntegrationTestCase):
 		[summary] = [m for m in self.sent if "need attention" in m["subject"]]
 		self.assertIn("Possible clock-in device or sync failure", summary["message"])
 		self.assertIn("4 of 6 eligible employees Absent", summary["message"])
+		self.assertEqual([e["title"] for e in self.outage_errors()], [ad.outage_title(TUESDAY)])
 
-		# A one-employee re-run cannot get round the guard.
-		[row] = self.rows_for(self.run_week(employee=other), other, TUESDAY)
+		# A one-employee re-run cannot get round the guard. A date already in the Error Log
+		# is not logged again.
+		self.errors.clear()
+		with patch.object(ad, "is_outage_logged", return_value=True):
+			[row] = self.rows_for(self.run_week(employee=other), other, TUESDAY)
 		self.assertEqual(row.action, ad.ACTION_FLAG)
+		self.assertEqual(self.outage_errors(), [])
+
+	def outage_errors(self):
+		return [e for e in self.errors if e.get("title", "").startswith("Absence deduction outage guard")]
+
+	def test_outage_guard_skips_a_date_with_most_attendance_missing(self):
+		# 6 in scope: the employee Absent, one Present, four with nothing marked.
+		other = make_employee(self.company, GRADE, "Other")
+		mark_absent(self.employee, TUESDAY)
+		for employee in self.bystanders:
+			unmark(employee, TUESDAY)
+
+		dry = self.run_week(dry_run=1)
+		self.assertEqual(dry["outage_dates"], {str(TUESDAY): "4 of 6 with no attendance"})
+		self.assertEqual(self.outage_errors(), [])  # a dry run logs nothing
+
+		result = self.run_week()
+		[row] = self.rows_for(result, self.employee, TUESDAY)
+		self.assertEqual((row.action, row.status), (ad.ACTION_FLAG, ad.FLAGGED))
+		self.assertIn(
+			"Outage guard: 4 of the 6 in-scope employees working that day have no attendance marked",
+			row.reason,
+		)
+		self.assertFalse(frappe.db.exists("Leave Application", {"employee": self.employee, "docstatus": 1}))
+		[log] = self.outage_errors()
+		self.assertEqual(log["title"], ad.outage_title(TUESDAY))
+		self.assertIn("4 of the 6 in-scope employees working that day have no attendance", log["message"])
+		self.assertEqual(ad.log_summary(result)["outage_dates"], {str(TUESDAY): "4 of 6 with no attendance"})
+		# The missing days are still listed for HR.
+		self.assertEqual(
+			{r.employee for r in result["no_attendance"] if r.date == TUESDAY}, set(self.bystanders)
+		)
+		self.assertTrue(other)
+
+	def test_outage_guard_does_not_count_employees_on_a_holiday(self):
+		# Six more employees with nothing marked on the test holiday, which is on their list:
+		# they are not working that day, so it is not an outage (it would be 6 of 11 otherwise).
+		off = [make_employee(self.company, GRADE, f"Off {i}") for i in range(6)]
+		for employee in (self.employee, *off):
+			unmark(employee, HOLIDAY)
+		result = self.run_week(dry_run=1)
+		self.assertNotIn(str(HOLIDAY), result["outage_dates"])
+		self.assertEqual([r for r in result["no_attendance"] if r.date == HOLIDAY], [])
 
 	def test_outage_guard_exactly_half_still_deducts(self):
 		# 6 eligible, 3 Absent: not more than half.
@@ -680,7 +812,7 @@ class TestAbsentDeduction(IntegrationTestCase):
 		# Absent colleague tips it over.
 		configure({}, exempt=[])
 		mark_absent(self.bystanders[1], TUESDAY)
-		self.assertEqual(self.run_week(dry_run=1)["outage_dates"], {str(TUESDAY): "4 of 6"})
+		self.assertEqual(self.run_week(dry_run=1)["outage_dates"], {str(TUESDAY): "4 of 6 Absent"})
 
 	# --- dry run, notifications, robustness ---------------------------------------
 
@@ -862,44 +994,8 @@ def make_masters(company):
 			}
 		).insert()
 
-	if not frappe.db.exists("Shift Type", NIGHT_SHIFT):
-		frappe.get_doc(
-			{
-				"doctype": "Shift Type",
-				"__newname": NIGHT_SHIFT,
-				"start_time": "22:00:00",
-				"end_time": "06:00:00",
-				"begin_check_in_before_shift_start_time": 60,
-				"allow_check_out_after_shift_end_time": 60,
-				"holiday_list": HOLIDAY_LIST,
-			}
-		).insert()
 
-	for name, start, end, mode in (
-		(STRICT_SHIFT, "07:00:00", "16:00:00", "Strictly based on Log Type in Employee Checkin"),
-		(
-			ALTERNATING_SHIFT,
-			"06:00:00",
-			"15:00:00",
-			"Alternating entries as IN and OUT during the same shift",
-		),
-	):
-		if not frappe.db.exists("Shift Type", name):
-			frappe.get_doc(
-				{
-					"doctype": "Shift Type",
-					"__newname": name,
-					"start_time": start,
-					"end_time": end,
-					"begin_check_in_before_shift_start_time": 60,
-					"allow_check_out_after_shift_end_time": 60,
-					"determine_check_in_and_check_out": mode,
-					"holiday_list": HOLIDAY_LIST,
-				}
-			).insert()
-
-
-def make_employee(company, grade, first_name, hla=True):
+def make_employee(company, grade, first_name, hla=True, present=True):
 	employee = (
 		frappe.get_doc(
 			{
@@ -918,6 +1014,9 @@ def make_employee(company, grade, first_name, hla=True):
 		.insert()
 		.name
 	)
+	if present:
+		for i in range(date_diff(PRESENT_TO, PRESENT_FROM) + 1):
+			mark(employee, add_days(PRESENT_FROM, i), "Present")
 	if not hla:
 		return employee
 	frappe.get_doc(
@@ -946,6 +1045,7 @@ def allocate(employee, leave_type, days):
 
 
 def mark_absent(employee, date, shift=None):
+	unmark(employee, date)
 	attendance = frappe.get_doc(
 		{
 			"doctype": "Attendance",
@@ -971,8 +1071,17 @@ def assign_shift(employee, shift, start):
 	)
 
 
-def checkin(employee, time, log_type):
-	raw_insert("Employee Checkin", employee=employee, time=time, log_type=log_type)
+def mark(employee, date, status, docstatus=1):
+	"""Attendance as auto-attendance or HR leaves it, without the controller."""
+	unmark(employee, date)
+	return raw_insert(
+		"Attendance", employee=employee, attendance_date=date, status=status, docstatus=docstatus
+	)
+
+
+def unmark(employee, date):
+	"""No Attendance at all on the date (a cancelled one stays: it never counts)."""
+	frappe.db.delete("Attendance", {"employee": employee, "attendance_date": date, "docstatus": ("<", 2)})
 
 
 def raw_insert(doctype, **values):

@@ -10,26 +10,30 @@ custom_auto_deducted = 1, and the employee is emailed.
 
 Opt-in per site through HR Settings.custom_enable_absent_al_deduction.
 
-Absences come from Attendance only (status Absent, submitted). Days with no Attendance
-record at all are not looked for: marking them Absent is auto-attendance's job.
+Attendance is the only source. A day is deducted only when it has a submitted Attendance
+with status Absent; Present, Half Day, Work From Home, On Leave and every other status are
+never deducted. Employee Checkin is not read at all: how many scans make a day Present,
+Half Day or Absent is the shift's auto-attendance decision, and HR corrects the result in
+Attendance (Attendance Requests, leave, manual edits), so the deduction follows Attendance.
+A working day with no submitted Attendance at all is not deducted either; it is listed as
+"No attendance marked" in the run's result and in the Friday preview, for HR to chase.
 
 Altura additions (settings in absence_settings.py, all on the HR Settings Upande tab):
 
-- Only employees whose grade is in custom_absence_deduction_grades (empty = everyone),
-  never anyone in custom_absence_deduction_exempt_employees, only on or after
+- Only active employees whose grade is in custom_absence_deduction_grades (empty =
+  everyone), never anyone in custom_absence_deduction_exempt_employees, only on or after
   custom_absence_deduction_start_date and the employee's date_of_joining.
-- Outage guard: when more than half of the eligible employees are Absent on one date,
-  nobody is deducted for that date. Each of those days is Flagged and goes to HR in the
-  summary. This catches a device or sync failure that makes auto-attendance mark
-  everyone Absent.
-- Check-ins are looked for within the employee's shift on that day (start minus early
-  allowance to end plus late allowance), so a night shift's OUT after midnight belongs
-  to the right day. With no shift the calendar day is used, as on TSH.
-- custom_single_scan_counts_as_absent: off, any check-in excuses the day (TSH); on, only
-  a complete set does. What "complete" means follows the shift's "Determine Check-in and
-  Check-out": Strictly based on Log Type needs an IN and an OUT (an IN without an OUT is
-  a single scan); Alternating entries needs an even, non-zero count (an odd count leaves
-  the last scan unpaired). With no shift, an IN and an OUT, or two or more untyped scans.
+- Outage guard, per date, over the in-scope active employees for whom the date is a
+  working day (not a holiday or weekly off on their list): when more than OUTAGE_SHARE of
+  them are Absent, or more than OUTAGE_SHARE have no submitted Attendance at all, nobody is
+  deducted for that date. Its Absent days are Flagged and go to HR in the summary, and the
+  real run writes one Error Log per date. Many Absent is a device failure auto-attendance
+  has turned into Absent marks; many missing is a sync or marking job that has not run.
+- Excuses for an Absent day: a pending Leave Application (draft or submitted, not Rejected
+  or Cancelled, any leave type), a pending Attendance Request (draft, in a workflow state
+  that is not final), an approved Gate Pass, or a holiday. A submitted Attendance Request
+  does not excuse: on submit HRMS rewrites the day's Attendance itself, so an Absent left
+  standing afterwards is HR's correction.
 - Every employee-date handled is written to Absence Leave Deduction, whose name is
   employee + date: a day is deducted at most once, ever. Cancelling the Leave
   Application marks the row Reversed and the day is never deducted again.
@@ -42,13 +46,16 @@ Altura additions (settings in absence_settings.py, all on the HR Settings Upande
 - run_absence_deduction() runs any date range, with a dry run that writes nothing. Within a
   dry run each planned Annual Leave deduction lowers the balance the employee's next day is
   planned against, the way the real run's booked Leave Applications do, so the actions and
-  balances it reports are the ones the real run would produce (see PendingDeductions).
+  balances it reports are the ones the real run would produce (see PendingDeductions). The
+  scheduled run, the dry run and the Friday preview all go through _run().
 - The scheduled run does not work out "this week" from the date it runs on: the scheduler
   starts a 23:59 Sunday job at Monday 00:00 often enough (Altura, 23 Nov 2026), and that
   skipped every week. It covers CATCH_UP_DAYS back to the day that has just ended (see
   get_catch_up_window), so a late start, a missed week or a Monday start all land on the
   right days. The log's employee + date name keeps a re-covered day from being deducted
-  twice; a day already Flagged to HR is left for HR rather than re-flagged every run.
+  twice; a day already Flagged to HR is left for HR rather than re-flagged every run. The
+  same look-back picks up Attendance that auto-attendance marks after the run (HRMS marks
+  a day with no check-ins a day late, so Sunday's no-shows are only there next week).
 - Holidays are read exactly as auto-attendance reads them (get_holiday_list): the shift's
   own Holiday List if it has one, else the employee's assignment on that date. MOD Roster
   lists (mod_roster.py) reach this through the assignment, so a MOD's OFF duty day is
@@ -75,16 +82,15 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.model.base_document import get_controller
-from frappe.query_builder.functions import Count
 from frappe.utils import (
 	add_days,
 	cint,
+	date_diff,
 	flt,
 	formatdate,
 	get_datetime,
 	getdate,
 	now_datetime,
-	to_timedelta,
 	today,
 )
 from hrms.hr.doctype.leave_application.leave_application import (
@@ -92,7 +98,6 @@ from hrms.hr.doctype.leave_application.leave_application import (
 	get_leave_allocation_records,
 	get_leave_balance_on,
 )
-from hrms.hr.doctype.shift_assignment.shift_assignment import get_shift_details
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
 from upande_hr.attendance.absence_email_templates import (
@@ -122,22 +127,20 @@ ACTION_FLAG = "Flag"
 ACTION_EXCUSED = "Excused"
 ACTION_DONE = "Already processed"
 
-# How the day's check-ins look, within the shift window
-NO_SCAN = "no clock-in or clock-out recorded"
-IN_ONLY = "a clock-in but no clock-out recorded"
-OUT_ONLY = "a clock-out but no clock-in recorded"
-SINGLE_SCAN = "a single scan recorded"
-UNPAIRED_SCANS = "{0} scans recorded (an odd number, so the last one is unpaired)"
-UNTYPED_SCANS = "scans recorded without an IN or OUT log type"
-FULL_SCAN = "clock-in and clock-out recorded"
+# A day with no submitted Attendance: never deducted, listed for HR (key in "counts").
+NO_ATTENDANCE = "No attendance marked"
+DRAFT_ATTENDANCE = "Attendance saved but not submitted"
 
-# Shift Type.determine_check_in_and_check_out. HRMS treats anything but STRICT as
-# alternating, including an empty value.
-STRICT = "Strictly based on Log Type in Employee Checkin"
+# Why a deducted day was not excused. Also the employee email's {{ reason }}, which the
+# shipped template reads as "a working day with {{ reason }}".
+NO_EXCUSE = "no approved leave, attendance request or gate pass on record"
 
-# Outage guard: more than this share of the eligible employees Absent on one date means
-# the attendance itself is suspect, so nobody is deducted for that date.
+# Outage guard: more than this share of the in-scope employees working on a date Absent, or
+# with no Attendance at all, means the attendance itself is suspect, so nobody is deducted
+# for that date.
 OUTAGE_SHARE = 0.5
+OUTAGE_ABSENT = "Absent"
+OUTAGE_MISSING = "with no attendance"
 
 # Scheduled run: how far back each run looks, and how close to midnight a run must be for
 # the day it runs on to count as finished (so the 23:59 Sunday run includes Sunday).
@@ -205,6 +208,8 @@ def log_summary(result: dict) -> dict:
 		"excused": pick(ACTION_EXCUSED, ACTION_DONE),
 		"flagged": pick(ACTION_FLAG),
 		"failed": [(r.employee, str(r.absence_date)) for r in result["rows"] if r.status == ERROR],
+		"no_attendance": [(r.employee, str(r.date), r.reason) for r in result["no_attendance"]],
+		"outage_dates": result["outage_dates"],
 	}
 	frappe.logger("upande_hr").info({"absent_al_deduction": summary})
 	return summary
@@ -231,9 +236,11 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 		frappe.throw(_("From Date must be on or before To Date."))
 
 	absences = get_absences(from_date, to_date, settings, employee)
-	# Counted over the whole eligible population even for a one-employee run, so that
+	# Counted over the whole in-scope population even for a one-employee run, so that
 	# re-running a single employee cannot get round the guard.
-	outages = get_outages({getdate(a.attendance_date) for a in absences}, settings)
+	census = get_census(from_date, to_date, settings)
+	outages = get_outages(census)
+	no_attendance = get_no_attendance(census, settings, employee)
 	if skip_flagged:
 		# Already reported to HR by an earlier run; only an explicit run re-checks them.
 		absences = [a for a in absences if not is_flagged(a)]
@@ -246,12 +253,15 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 		rows.append(process_absence(absence, settings, dry_run, outages, pending))
 
 	if not dry_run:
+		log_outages(outages)
 		send_hr_summary([r for r in rows if r.status in (FLAGGED, ERROR)], from_date, to_date, outages)
 
 	counts = {}
 	for row in rows:
 		key = row.status if row.status == ERROR else row.action
 		counts[key] = counts.get(key, 0) + 1
+	if no_attendance:
+		counts[NO_ATTENDANCE] = len(no_attendance)
 
 	return {
 		"from_date": str(from_date),
@@ -262,14 +272,12 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 			"exempt_employees": settings.exempt_employees,
 			"leave_type": settings.leave_type,
 			"start_date": str(settings.start_date or ""),
-			"single_scan_counts_as_absent": settings.single_scan_counts_as_absent,
 			"on_insufficient_balance": settings.on_insufficient_balance,
 		},
 		"counts": counts,
-		"outage_dates": {
-			str(date): f"{absent} of {eligible}" for date, (absent, eligible) in outages.items()
-		},
+		"outage_dates": {str(date): describe_outage(outage) for date, outage in sorted(outages.items())},
 		"rows": rows,
+		"no_attendance": no_attendance,
 	}
 
 
@@ -313,8 +321,8 @@ def get_week(week_of: str | None) -> tuple:
 
 
 def get_absences(from_date, to_date, settings, employee: str | None = None) -> list:
-	"""Submitted Absent Attendance in range, for the configured grades, never before the
-	start date or the employee's date of joining."""
+	"""Submitted Absent Attendance in range, for active employees in the configured grades,
+	never before the start date or the employee's date of joining."""
 	Attendance = frappe.qb.DocType("Attendance")
 	Employee = frappe.qb.DocType("Employee")
 
@@ -333,6 +341,7 @@ def get_absences(from_date, to_date, settings, employee: str | None = None) -> l
 		.where(
 			(Attendance.status == "Absent")
 			& (Attendance.docstatus == 1)
+			& (Employee.status == "Active")
 			& (Attendance.attendance_date[from_date:to_date])
 			& (Employee.date_of_joining.isnull() | (Attendance.attendance_date >= Employee.date_of_joining))
 		)
@@ -351,48 +360,155 @@ def get_absences(from_date, to_date, settings, employee: str | None = None) -> l
 	return query.run(as_dict=True)
 
 
-def get_outages(dates, settings) -> dict:
-	"""{date: (absent, eligible)} for each date where more than OUTAGE_SHARE of the
-	eligible employees are Absent.
+def get_in_scope_employees(settings) -> list:
+	"""Active employees in a configured grade (or any, if none are set), not exempt."""
+	filters = {"status": "Active"}
+	if settings.grades:
+		filters["grade"] = ("in", settings.grades)
+	if settings.exempt_employees:
+		filters["name"] = ("not in", settings.exempt_employees)
+	return frappe.get_all(
+		"Employee",
+		filters=filters,
+		fields=["name", "employee_name", "date_of_joining", "relieving_date"],
+		order_by="name",
+	)
 
-	Eligible on a date: in a configured grade (or any, if none are set), not exempt,
-	joined on or before the date and not relieved before it. Absent: submitted Absent
-	Attendance on that date, before any excuse is looked at, since a sync failure loses
-	the check-ins too.
+
+def get_census(from_date, to_date, settings) -> dict:
+	"""{date: _dict(working, marked, draft)} for every date from from_date to to_date.
+
+	working: {employee: employee_name} of the in-scope employees for whom the date is a
+	working day: employed on it (joined, not relieved) and not a holiday or weekly off on
+	the list auto-attendance would use. marked: {employee: status} of their submitted
+	Attendance. draft: employees whose only Attendance on the date is unsubmitted.
 	"""
+	employees = get_in_scope_employees(settings)
+	census = {
+		add_days(from_date, i): frappe._dict(working={}, marked={}, draft=set())
+		for i in range(date_diff(to_date, from_date) + 1)
+	}
+	if not employees:
+		return census
+
+	attendance = frappe.get_all(
+		"Attendance",
+		filters={
+			"employee": ("in", [e.name for e in employees]),
+			"attendance_date": ("between", [from_date, to_date]),
+			"docstatus": ("<", 2),
+		},
+		fields=["employee", "attendance_date", "status", "docstatus", "shift"],
+	)
+	marked, draft, shifts = {}, set(), {}
+	for row in attendance:
+		key = (row.employee, getdate(row.attendance_date))
+		if row.docstatus == 1:
+			marked[key] = row.status
+			shifts[key] = row.shift
+		else:
+			draft.add(key)
+
+	holidays = HolidayDates()
+	for date, day in census.items():
+		for employee in employees:
+			if employee.date_of_joining and date < getdate(employee.date_of_joining):
+				continue
+			if employee.relieving_date and date > getdate(employee.relieving_date):
+				continue
+			key = (employee.name, date)
+			if holidays.is_holiday(employee.name, date, shifts.get(key)):
+				continue
+			day.working[employee.name] = employee.employee_name
+			if key in marked:
+				day.marked[employee.name] = marked[key]
+			elif key in draft:
+				day.draft.add(employee.name)
+	return census
+
+
+def get_outages(census) -> dict:
+	"""{date: _dict(absent, missing, working, reasons)} for each date where more than
+	OUTAGE_SHARE of the in-scope employees working that day are Absent, or have no
+	submitted Attendance at all. Absent is counted before any excuse is looked at."""
 	outages = {}
-	for date in sorted(dates):
-		Employee = frappe.qb.DocType("Employee")
-		Attendance = frappe.qb.DocType("Attendance")
-
-		def scoped(query):
-			query = query.where(
-				(Employee.date_of_joining.isnull() | (Employee.date_of_joining <= date))
-				& (Employee.relieving_date.isnull() | (Employee.relieving_date >= date))
-				& ((Employee.status != "Left") | (Employee.relieving_date >= date))
-			)
-			if settings.grades:
-				query = query.where(Employee.grade.isin(settings.grades))
-			if settings.exempt_employees:
-				query = query.where(Employee.name.notin(settings.exempt_employees))
-			return query
-
-		eligible = scoped(frappe.qb.from_(Employee).select(Count(Employee.name))).run()[0][0]
-		absent = scoped(
-			frappe.qb.from_(Attendance)
-			.join(Employee)
-			.on(Employee.name == Attendance.employee)
-			.select(Count(Attendance.employee).distinct())
-			.where(
-				(Attendance.status == "Absent")
-				& (Attendance.docstatus == 1)
-				& (Attendance.attendance_date == date)
-			)
-		).run()[0][0]
-
-		if eligible and absent > eligible * OUTAGE_SHARE:
-			outages[date] = (absent, eligible)
+	for date, day in census.items():
+		working = len(day.working)
+		if not working:
+			continue
+		absent = sum(1 for e in day.working if day.marked.get(e) == "Absent")
+		missing = sum(1 for e in day.working if e not in day.marked)
+		reasons = [
+			reason
+			for reason, count in ((OUTAGE_ABSENT, absent), (OUTAGE_MISSING, missing))
+			if count > working * OUTAGE_SHARE
+		]
+		if reasons:
+			outages[date] = frappe._dict(absent=absent, missing=missing, working=working, reasons=reasons)
 	return outages
+
+
+def describe_outage(outage, sentence: bool = False) -> str:
+	"""Short: "4 of 6 Absent", "5 of 6 with no attendance", or both joined by "; ".
+	Sentence: "4 of the 6 in-scope employees working that day are Absent"."""
+	count = {OUTAGE_ABSENT: outage.absent, OUTAGE_MISSING: outage.missing}
+	if not sentence:
+		return "; ".join(f"{count[r]} of {outage.working} {r}" for r in outage.reasons)
+	verb = {OUTAGE_ABSENT: _("are Absent"), OUTAGE_MISSING: _("have no attendance marked")}
+	return _(" and ").join(
+		_("{0} of the {1} in-scope employees working that day {2}").format(count[r], outage.working, verb[r])
+		for r in outage.reasons
+	)
+
+
+def outage_title(date) -> str:
+	return f"Absence deduction outage guard: {getdate(date)}"
+
+
+def is_outage_logged(date) -> bool:
+	return bool(frappe.db.exists("Error Log", {"method": outage_title(date)}))
+
+
+def log_outages(outages: dict):
+	"""One Error Log per skipped date, the first time a real run skips it (the next week's
+	run covers the same date again)."""
+	for date, outage in sorted(outages.items()):
+		if is_outage_logged(date):
+			continue
+		frappe.log_error(
+			title=outage_title(date),
+			message=_(
+				"Nobody was deducted for {0}: {1}. This looks like a clock-in device, sync or "
+				"attendance-marking failure. Check the attendance for this date; once it is "
+				"corrected, re-run the deduction for it."
+			).format(formatdate(date), describe_outage(outage, sentence=True)),
+		)
+
+
+def get_no_attendance(census, settings, employee: str | None = None) -> list:
+	"""Working days with no submitted Attendance, for HR to follow up. Never deducted.
+
+	Days already accounted for are left out: a pending Leave Application, a pending
+	Attendance Request or an approved Gate Pass on the date.
+	"""
+	rows = []
+	for date, day in census.items():
+		if settings.start_date and date < settings.start_date:
+			continue
+		for name, employee_name in day.working.items():
+			if name in day.marked or (employee and name != employee):
+				continue
+			if get_excuse(name, date, settings):
+				continue
+			rows.append(
+				frappe._dict(
+					employee=name,
+					employee_name=employee_name,
+					date=date,
+					reason=DRAFT_ATTENDANCE if name in day.draft else NO_ATTENDANCE,
+				)
+			)
+	return sorted(rows, key=lambda r: (r.employee, r.date))
 
 
 def process_absence(
@@ -404,7 +520,6 @@ def process_absence(
 		employee_name=absence.employee_name,
 		absence_date=getdate(absence.attendance_date),
 		attendance=absence.name,
-		scan=None,
 		action=None,
 		status=None,
 		reason=None,
@@ -495,17 +610,16 @@ def plan(row, absence, settings, outages: dict | None = None, pending: PendingDe
 		row.action, row.reason = ACTION_EXCUSED, excuse
 		return
 
-	row.scan = get_scan(absence.employee, absence.attendance_date, absence.shift)[0]
-	row.reason = _("Absent, {0}.").format(row.scan)
+	row.reason = _("Absent, {0}.").format(_(NO_EXCUSE))
 
 	leave_type = settings.leave_type or LEAVE_TYPE
 	outage = (outages or {}).get(getdate(absence.attendance_date))
 	if outage:
 		row.action, row.leave_type = ACTION_FLAG, leave_type
 		row.reason = f"{row.reason} " + _(
-			"Outage guard: {0} of {1} eligible employees are Absent on this date, which looks like "
-			"a clock-in device or sync failure. Nobody is deducted for this date."
-		).format(*outage)
+			"Outage guard: {0}, which looks like a clock-in device, sync or attendance-marking "
+			"failure. Nobody is deducted for this date."
+		).format(describe_outage(outage, sentence=True))
 		return
 
 	if not get_holiday_list(absence.employee, absence.attendance_date, absence.shift):
@@ -564,25 +678,19 @@ def get_excuse(employee: str, date, settings=None, shift: str | None = None) -> 
 	"""The first thing that excuses the absence, or None.
 
 	A pending (not yet approved) Leave Application also excuses the day: deducting would
-	collide with it on overlap validation, and it is about to be decided either way.
+	collide with it on overlap validation, and it is about to be decided either way. The
+	same goes for an Attendance Request still waiting for approval. A submitted Attendance
+	Request does not excuse: HRMS rewrote the day's Attendance when it was submitted.
 	Weekly offs are Holiday rows with weekly_off set, so the holiday check covers both.
 	"""
-	settings = settings or get_settings()
 	date = getdate(date)
-
-	scan, _logs = get_scan(employee, date, shift)
-	if scan == FULL_SCAN or (scan != NO_SCAN and not settings.single_scan_counts_as_absent):
-		return "Employee Checkin"
 
 	if has_gate_pass_workflow() and frappe.db.exists(
 		"Gate Pass", {"employee": employee, "date": date, "docstatus": 1, "workflow_state": APPROVED}
 	):
 		return "Gate Pass"
 
-	if frappe.db.exists(
-		"Attendance Request",
-		{"employee": employee, "docstatus": 1, "from_date": ["<=", date], "to_date": [">=", date]},
-	):
+	if has_pending_attendance_request(employee, date):
 		return "Attendance Request"
 
 	if frappe.db.exists(
@@ -590,7 +698,7 @@ def get_excuse(employee: str, date, settings=None, shift: str | None = None) -> 
 		{
 			"employee": employee,
 			"docstatus": ["<", 2],
-			"status": ["!=", "Rejected"],
+			"status": ["not in", ["Rejected", "Cancelled"]],
 			"from_date": ["<=", date],
 			"to_date": [">=", date],
 		},
@@ -601,6 +709,40 @@ def get_excuse(employee: str, date, settings=None, shift: str | None = None) -> 
 		return "Holiday / Weekly Off"
 
 	return None
+
+
+def has_pending_attendance_request(employee: str, date) -> bool:
+	"""A draft Attendance Request covering `date`, unless a workflow has already taken it to
+	a final state (one with no way out, such as Rejected)."""
+	filters = {"employee": employee, "docstatus": 0, "from_date": ["<=", date], "to_date": [">=", date]}
+	field, final_states = get_attendance_request_final_states()
+	if final_states:
+		filters[field] = ["not in", final_states]
+	return bool(frappe.db.exists("Attendance Request", filters))
+
+
+def get_attendance_request_final_states() -> tuple[str | None, list[str]]:
+	"""(state field, final states) of the active Attendance Request workflow, else (None, [])."""
+	if "ald_request_final_states" not in frappe.local.flags:
+		frappe.local.flags.ald_request_final_states = (None, [])
+		workflow = frappe.db.get_value(
+			"Workflow",
+			{"document_type": "Attendance Request", "is_active": 1},
+			["name", "workflow_state_field"],
+			as_dict=True,
+		)
+		if workflow and frappe.get_meta("Attendance Request").has_field(workflow.workflow_state_field):
+			states = frappe.get_all(
+				"Workflow Document State", filters={"parent": workflow.name}, pluck="state"
+			)
+			left_from = set(
+				frappe.get_all("Workflow Transition", filters={"parent": workflow.name}, pluck="state")
+			)
+			frappe.local.flags.ald_request_final_states = (
+				workflow.workflow_state_field,
+				[state for state in states if state not in left_from],
+			)
+	return frappe.local.flags.ald_request_final_states
 
 
 def has_gate_pass_workflow() -> bool:
@@ -614,43 +756,6 @@ def has_gate_pass_workflow() -> bool:
 	return frappe.local.flags.has_gate_pass
 
 
-def get_scan(employee: str, date, shift: str | None = None) -> tuple[str, list]:
-	"""How the day's check-ins look, within the shift window, read the way the shift's
-	"Determine Check-in and Check-out" setting reads them."""
-	date = getdate(date)
-	shift = resolve_shift(employee, date, shift)
-	start, end = get_checkin_window(employee, date, shift)
-	logs = frappe.get_all(
-		"Employee Checkin",
-		filters={"employee": employee, "time": ["between", [start, end]]},
-		pluck="log_type",
-		order_by="time",
-	)
-	if not logs:
-		return NO_SCAN, logs
-
-	types = {t for t in logs if t}
-	mode = shift and frappe.db.get_value("Shift Type", shift, "determine_check_in_and_check_out")
-
-	if shift and mode != STRICT:
-		# Alternating entries: log types are ignored, scans pair up IN, OUT, IN, OUT...
-		if len(logs) % 2 == 0:
-			return FULL_SCAN, logs
-		return (SINGLE_SCAN if len(logs) == 1 else UNPAIRED_SCANS.format(len(logs))), logs
-
-	if {"IN", "OUT"} <= types:
-		return FULL_SCAN, logs
-	if types == {"IN"}:
-		return IN_ONLY, logs
-	if types == {"OUT"}:
-		return OUT_ONLY, logs
-	if mode == STRICT:
-		# HRMS ignores untyped scans under Strictly based on Log Type.
-		return UNTYPED_SCANS, logs
-	# No shift: two or more untyped scans are taken as a pair, as TSH did.
-	return (FULL_SCAN if len(logs) > 1 else SINGLE_SCAN), logs
-
-
 def resolve_shift(employee: str, date, shift: str | None = None) -> str | None:
 	"""The Attendance's own shift, else the Shift Assignment active on the day, else the
 	employee's default shift."""
@@ -659,23 +764,6 @@ def resolve_shift(employee: str, date, shift: str | None = None) -> str | None:
 		or get_assigned_shift(employee, date)
 		or frappe.db.get_value("Employee", employee, "default_shift")
 	)
-
-
-def get_checkin_window(employee: str, date, shift: str | None = None) -> tuple:
-	"""Shift start minus early allowance to shift end plus late allowance.
-
-	Without a shift (see resolve_shift), the calendar day (as on TSH).
-	"""
-	shift = resolve_shift(employee, date, shift)
-	start_time = shift and frappe.db.get_value("Shift Type", shift, "start_time")
-	if start_time is not None and start_time != "":
-		# A timestamp at the shift's own start time resolves to the instance that starts
-		# on `date`, including a shift that ends after midnight.
-		details = get_shift_details(shift, get_datetime(date) + to_timedelta(start_time))
-		if details and details.actual_start and details.actual_end:
-			return details.actual_start, details.actual_end
-
-	return get_datetime(f"{date} 00:00:00"), get_datetime(f"{date} 23:59:59")
 
 
 def get_assigned_shift(employee: str, date) -> str | None:
@@ -715,10 +803,26 @@ def is_holiday_on(employee: str, date, shift: str | None = None) -> bool:
 	Not erpnext's is_holiday: that resolves the employee's list as of today, which is
 	wrong for a past day if their weekly-off pattern changed since.
 	"""
-	holiday_list = get_holiday_list(employee, date, shift)
-	return bool(holiday_list) and bool(
-		frappe.db.exists("Holiday", {"parent": holiday_list, "holiday_date": date})
-	)
+	return HolidayDates().is_holiday(employee, date, shift)
+
+
+class HolidayDates:
+	"""is_holiday_on, reading each Holiday List's dates once (the census asks per
+	employee per day)."""
+
+	def __init__(self):
+		self.dates = {}
+
+	def is_holiday(self, employee: str, date, shift: str | None = None) -> bool:
+		holiday_list = get_holiday_list(employee, date, shift)
+		if not holiday_list:
+			return False
+		if holiday_list not in self.dates:
+			self.dates[holiday_list] = {
+				getdate(d)
+				for d in frappe.get_all("Holiday", filters={"parent": holiday_list}, pluck="holiday_date")
+			}
+		return getdate(date) in self.dates[holiday_list]
 
 
 def get_auto_deduction_class():
@@ -754,8 +858,8 @@ def create_deduction(absence, leave_type: str = LEAVE_TYPE):
 			"leave_approver": leave_approver,
 			"follow_via_email": 0,
 			AUTO_FLAG: 1,
-			"description": _("Auto-deducted: absent on {0} (no clock-in/out recorded).").format(
-				formatdate(absence.attendance_date)
+			"description": _("Auto-deducted: marked Absent on {0}, {1}.").format(
+				formatdate(absence.attendance_date), _(NO_EXCUSE)
 			),
 		}
 	)
@@ -780,7 +884,7 @@ def notify_employee(absence, leave, row, settings) -> str:
 			"employee": absence.employee,
 			"employee_name": absence.employee_name,
 			"absence_date": formatdate(absence.attendance_date),
-			"reason": row.scan,
+			"reason": _(NO_EXCUSE),
 			"leave_type": row.leave_type,
 			"deduction_leave_type": settings.leave_type or LEAVE_TYPE,
 			"is_lwp": row.action == ACTION_LWP,
@@ -823,9 +927,13 @@ def send_hr_summary(rows: list, from_date, to_date, outages: dict | None = None)
 		{
 			"from_date": formatdate(from_date),
 			"to_date": formatdate(to_date),
+			# The template's sentence reads "N of M eligible employees Absent", so only the
+			# Absent kind goes there; a "no attendance" outage is explained in each Flagged
+			# row's reason and in the Error Log.
 			"outages": [
-				{"date": formatdate(date), "absent": absent, "eligible": eligible}
-				for date, (absent, eligible) in sorted((outages or {}).items())
+				{"date": formatdate(date), "absent": o.absent, "eligible": o.working}
+				for date, o in sorted((outages or {}).items())
+				if OUTAGE_ABSENT in o.reasons
 			],
 			"rows": [
 				{**r, "absence_date": formatdate(r.absence_date), "reason": r.reason or ""} for r in rows

@@ -11,10 +11,15 @@ first. The app only creates the document. The emails are UI Notifications HR bui
 The plan comes from the deduction's own dry run (absent_deduction._run with dry_run=1 and
 skip_flagged, the same call the scheduled run makes for real), so the two can't disagree on
 logic: who is eligible, what excuses a day, the outage guard, the balance and whether the
-day goes to Annual Leave or Leave Without Pay. Only the days it would deduct are listed;
+day goes to Annual Leave or Leave Without Pay. The days it would deduct are listed;
 excused days, days already deducted, reversed or flagged by an earlier run, and outage
 dates (Flagged) are left out. The dry run lowers the balance per planned day, so an
 employee's balance_after is cumulative across their rows.
+
+The working days with no submitted Attendance at all ("No attendance marked", never
+deducted) are listed after them, with no Leave Type, so HR can get the attendance marked
+before Sunday. They are not counted in total_days or total_employees, which stay the
+deduction's own figures.
 
 Window: the days Sunday's run will cover that have already ended. It starts where Sunday's
 catch-up window starts (CATCH_UP_DAYS before Sunday, never before Deduct From) and ends
@@ -22,7 +27,7 @@ with the last finished day (Thursday, for the 08:00 Friday run). Absences from F
 Sunday are not in the preview: Sunday's run deducts them without a preview, or the next
 week's does.
 
-No rows, no document (so no empty email). Idempotent per day: a second run on a day that
+No rows of either kind, no document (so no empty email). Idempotent per day: a second run on a day that
 already has a preview changes nothing.
 """
 
@@ -32,7 +37,10 @@ from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetim
 
 from upande_hr.attendance import absent_deduction as ad
 from upande_hr.attendance.absence_settings import get_settings
-from upande_hr.upande_hr.doctype.absence_deduction_preview.absence_deduction_preview import make_name
+from upande_hr.upande_hr.doctype.absence_deduction_preview.absence_deduction_preview import (
+	is_deduction_row,
+	make_name,
+)
 
 PREVIEW = "Absence Deduction Preview"
 DEDUCTING_ACTIONS = (ad.ACTION_DEDUCT, ad.ACTION_LWP)
@@ -126,6 +134,18 @@ def build_preview(now) -> "frappe.model.document.Document":
 				"balance_after": flt(row.balance_after, 2),
 			},
 		)
+	for row in result["no_attendance"]:
+		# No Leave Type: nothing will be booked (see is_deduction_row).
+		doc.append(
+			"rows",
+			{
+				"employee": row.employee,
+				"employee_name": row.employee_name,
+				"absence_date": row.date,
+				"weekday": _(getdate(row.date).strftime("%A")),
+				"reason": _(row.reason),
+			},
+		)
 	return doc
 
 
@@ -145,6 +165,20 @@ def get_preview_window(now=None, start_date=None) -> tuple:
 
 
 def summary(doc, created: bool, dry_run: bool) -> dict:
+	"""The document as a dict: rows holds the days Sunday's run would deduct, no_attendance
+	the working days with no submitted Attendance."""
+
+	def as_dict(r):
+		return {
+			"employee": r.employee,
+			"employee_name": r.employee_name,
+			"absence_date": str(r.absence_date),
+			"weekday": r.weekday,
+			"reason": r.reason,
+			"leave_type": r.leave_type,
+			"balance_after": r.balance_after,
+		}
+
 	return {
 		"name": doc.name if not doc.is_new() else None,
 		"created": created,
@@ -155,16 +189,10 @@ def summary(doc, created: bool, dry_run: bool) -> dict:
 		"to_date": str(doc.to_date or ""),
 		"total_employees": doc.total_employees,
 		"total_days": doc.total_days,
-		"rows": [
-			{
-				"employee": r.employee,
-				"employee_name": r.employee_name,
-				"absence_date": str(r.absence_date),
-				"weekday": r.weekday,
-				"reason": r.reason,
-				"leave_type": r.leave_type,
-				"balance_after": r.balance_after,
-			}
+		"rows": [as_dict(r) for r in doc.rows if is_deduction_row(r)],
+		"no_attendance": [
+			{k: v for k, v in as_dict(r).items() if k not in ("leave_type", "balance_after")}
 			for r in doc.rows
+			if not is_deduction_row(r)
 		],
 	}

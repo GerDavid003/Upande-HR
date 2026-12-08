@@ -35,6 +35,7 @@ from upande_hr.attendance.test_absent_deduction import (
 	make_employee,
 	mark_absent,
 	raw_insert,
+	unmark,
 )
 
 FRIDAY_8AM = f"{FRIDAY} 08:00:00"
@@ -81,14 +82,14 @@ class TestDeductionPreview(IntegrationTestCase):
 		for employee, day in ((self.employee, MONDAY), (self.employee, TUESDAY), (other, WEDNESDAY)):
 			mark_absent(employee, day)
 		mark_absent(other, TUESDAY)
-		raw_insert(  # excused
+		raw_insert(  # excused while it waits for approval
 			"Attendance Request",
 			employee=other,
 			company=self.company,
 			from_date=TUESDAY,
 			to_date=TUESDAY,
 			reason="On Duty",
-			docstatus=1,
+			docstatus=0,  # pending
 		)
 
 		_run_date, from_date, to_date = dp.get_preview_window(FRIDAY_8AM, START)
@@ -145,7 +146,7 @@ class TestDeductionPreview(IntegrationTestCase):
 		deducted = make_employee(self.company, GRADE, "Deducted")
 		allocate(deducted, AL, 5)
 
-		# Excused: an Attendance Request covers Monday.
+		# Excused: a pending Attendance Request covers Monday.
 		mark_absent(self.employee, MONDAY)
 		raw_insert(
 			"Attendance Request",
@@ -154,7 +155,7 @@ class TestDeductionPreview(IntegrationTestCase):
 			from_date=MONDAY,
 			to_date=MONDAY,
 			reason="On Duty",
-			docstatus=1,
+			docstatus=0,  # pending
 		)
 		# Already deducted by an earlier run, and somehow Absent again afterwards.
 		mark_absent(deducted, MONDAY)
@@ -180,11 +181,74 @@ class TestDeductionPreview(IntegrationTestCase):
 		)
 		# Each exclusion is the one intended, not a side effect.
 		dry = ad._run(MONDAY, THURSDAY, dry_run=True)
-		self.assertEqual(dry["outage_dates"], {str(WEDNESDAY): "4 of 7"})
+		self.assertEqual(dry["outage_dates"], {str(WEDNESDAY): "4 of 7 Absent"})
 		actions = {(r.employee, r.absence_date): r.action for r in dry["rows"]}
 		self.assertEqual(actions[(self.employee, MONDAY)], ad.ACTION_EXCUSED)
 		self.assertEqual(actions[(deducted, MONDAY)], ad.ACTION_DONE)
 		self.assertEqual(actions[(no_hla, TUESDAY)], ad.ACTION_FLAG)
+
+	# --- no attendance marked -----------------------------------------------------
+
+	def test_no_attendance_days_listed_after_and_not_counted(self):
+		mark_absent(self.employee, TUESDAY)
+		unmark(self.employee, WEDNESDAY)
+		unmark(self.bystanders[0], MONDAY)
+
+		dry = self.preview(dry_run=True)
+		self.assertEqual(
+			[(r["employee"], r["absence_date"]) for r in dry["rows"]], [(self.employee, str(TUESDAY))]
+		)
+		self.assertEqual(
+			sorted((r["employee"], r["absence_date"], r["reason"]) for r in dry["no_attendance"]),
+			sorted(
+				[
+					(self.employee, str(WEDNESDAY), ad.NO_ATTENDANCE),
+					(self.bystanders[0], str(MONDAY), ad.NO_ATTENDANCE),
+				]
+			),
+		)
+		self.assertEqual((dry["total_days"], dry["total_employees"]), (1, 1))
+
+		doc = frappe.get_doc(dp.PREVIEW, self.preview()["name"])
+		self.assertEqual((doc.total_days, doc.total_employees), (1, 1))
+		self.assertEqual(len(doc.rows), 3)
+		self.assertEqual([bool(r.leave_type) for r in doc.rows], [True, False, False])  # deductions first
+
+	def test_only_no_attendance_days_still_make_a_preview(self):
+		unmark(self.employee, WEDNESDAY)
+		result = self.preview()
+		self.assertTrue(result["created"])
+		self.assertEqual((result["rows"], result["total_days"]), ([], 0))
+		self.assertEqual([r["absence_date"] for r in result["no_attendance"]], [str(WEDNESDAY)])
+
+	def test_preview_and_weekly_run_agree_on_the_same_window(self):
+		other = make_employee(self.company, GRADE, "Other")
+		allocate(other, AL, 2)
+		for employee, day in ((self.employee, MONDAY), (other, TUESDAY), (other, WEDNESDAY)):
+			mark_absent(employee, day)
+		unmark(self.employee, THURSDAY)  # the test holiday: not listed
+		unmark(self.bystanders[0], THURSDAY)  # no holiday list: a working day, listed
+		_run_date, from_date, to_date = dp.get_preview_window(FRIDAY_8AM, START)
+
+		preview = self.preview(dry_run=True)
+		weekly = ad._run(from_date, to_date, dry_run=False, skip_flagged=True)
+		self.assertEqual(
+			[(r["employee"], r["absence_date"], r["leave_type"]) for r in preview["rows"]],
+			[
+				(r.employee, str(r.absence_date), r.leave_type)
+				for r in weekly["rows"]
+				if r.status == ad.DEDUCTED
+			],
+		)
+		self.assertEqual(
+			[(r["employee"], r["absence_date"]) for r in preview["no_attendance"]],
+			[(r.employee, str(r.date)) for r in weekly["no_attendance"]],
+		)
+		self.assertEqual(len(preview["rows"]), 3)
+		self.assertEqual(
+			[(r["employee"], r["absence_date"]) for r in preview["no_attendance"]],
+			[(self.bystanders[0], str(THURSDAY))],
+		)
 
 	# --- balance and leave type ---------------------------------------------------
 

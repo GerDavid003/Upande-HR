@@ -26,6 +26,7 @@ from upande_hr.attendance.test_absent_deduction import (
 	configure,
 	make_hr_manager,
 	make_masters,
+	mark,
 	mark_absent,
 	raw_insert,
 )
@@ -68,6 +69,10 @@ class TestMODRoster(IntegrationTestCase):
 
 		self.sent = []
 		mailer = patch("frappe.sendmail", side_effect=lambda **kw: self.sent.append(kw))
+		# Error Log is a MyISAM table: a real insert would survive the rollback.
+		logger = patch("frappe.log_error")
+		logger.start()
+		self.addCleanup(logger.stop)
 		mailer.start()
 		self.addCleanup(mailer.stop)
 
@@ -359,10 +364,14 @@ class TestMODRoster(IntegrationTestCase):
 			exempt=[],
 		)
 		frappe.db.set_value("Employee", self.philip, "grade", GRADE)
-		for i in range(3):
-			self.make_mod(f"Bystander {i}", grade=GRADE)
+		bystanders = [self.make_mod(f"Bystander {i}", grade=GRADE) for i in range(3)]
 		allocate(self.philip, AL, 5)
 		self.altura_groups()
+		# A normal fortnight: everyone's attendance is marked, so the outage guard (most of
+		# the grade Absent or unmarked on a date) stays out of the way.
+		for employee in (self.philip, *bystanders):
+			for i in range(14):
+				mark(employee, add_days("2026-11-02", i), "Present")
 
 		mark_absent(self.philip, "2026-11-07")  # WD Saturday, missed
 		mark_absent(self.philip, "2026-11-14")  # OFF Saturday
