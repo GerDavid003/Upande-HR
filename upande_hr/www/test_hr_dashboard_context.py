@@ -59,3 +59,11 @@ class IntegrationTestHRDashboardContext(IntegrationTestCase):
 		charts = html.index("hr-dashboard-charts.js?v={{ asset_version }}")
 		leave = html.index("hr-dashboard-leave.js?v={{ asset_version }}")
 		self.assertLess(charts, leave)
+
+	def test_attendance_asset_is_registered_and_loaded_after_leave(self):
+		self.assertIn(("js", "hr-dashboard-attendance.js"), hr_dashboard.ASSET_FILES)
+		with open(os.path.join(os.path.dirname(hr_dashboard.__file__), "hr-dashboard.html")) as f:
+			html = f.read()
+		leave = html.index("hr-dashboard-leave.js?v={{ asset_version }}")
+		attendance = html.index("hr-dashboard-attendance.js?v={{ asset_version }}")
+		self.assertLess(leave, attendance)

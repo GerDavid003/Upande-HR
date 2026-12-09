@@ -146,6 +146,7 @@ Audience: HR Managers only, with the same gate as the rest of `/hr-dashboard`.
 - **On leave**: an approved Leave Application (`docstatus = 1`, `status = 'Approved'`, the Leave section's definition) covering D.
   - Exception: when D is that application's `half_day_date`, the person is still **expected**. My call: they work half the day. They can therefore appear under No clock-in; their row carries a "half-day leave" tag.
   - An Attendance marked "On Leave" with no approved application also counts as on leave. My call: it catches leave entered directly as attendance.
+  - An "On Leave" Attendance on an approved application's `half_day_date` is ignored, so the person stays expected (they may appear under No clock-in).
 - **Precedence**: each active person lands in exactly one bucket, checked in this order:
   1. On leave
   2. Week off

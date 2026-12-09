@@ -211,3 +211,58 @@ table.roster--leave{min-width:2000px}
 @media (min-width:700px){.kpi-grid.lv-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1200px){.kpi-grid.lv-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .kpi-grid.lv-kpis--muted{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* ATTENDANCE */
+.hra-chip.is-active{background:var(--ink);color:#fafaf6}
+.hra-cards{margin-bottom:28px}
+.hra-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 8px;margin-bottom:14px}
+.hra-slot{position:relative;min-width:0}
+.hra-slot:not(:last-child)::after{content:"→";position:absolute;right:-12px;top:50%;transform:translateY(-50%);width:16px;text-align:center;color:var(--ink-4);font:500 14px var(--sans);pointer-events:none}
+.hra-card{all:unset;box-sizing:border-box;display:block;width:100%;height:100%;background:var(--surface-2);border-radius:20px;padding:18px 20px;box-shadow:var(--shadow-card)}
+button.hra-card{cursor:pointer;transition:box-shadow .2s}
+button.hra-card:hover{box-shadow:var(--shadow-hover)}
+button.hra-card:focus-visible{outline:2px solid var(--ink-3);outline-offset:2px}
+.hra-card.is-active{box-shadow:inset 0 0 0 2px var(--signal),var(--shadow-card)}
+.hra-card--key{background:var(--grad-ink)}
+.hra-card--key .kpi__label,.hra-card--key .kpi__unit{color:rgba(250,250,246,0.7)}
+.hra-card--key .kpi__value{color:#fafaf6}
+.hra-card .kpi__label{margin-bottom:8px}
+.hra-card .kpi__value{font-size:30px}
+.hra-card .kpi__unit{margin-top:6px;min-height:1.3em}
+@media (max-width:1100px){.hra-row{grid-template-columns:repeat(3,minmax(0,1fr))}.hra-slot:nth-child(3n)::after{display:none}}
+@media (max-width:640px){.hra-row{grid-template-columns:repeat(2,minmax(0,1fr))}.hra-slot::after{display:none}}
+.hra-panel{padding:20px 0 4px;margin-bottom:18px}
+.hra-panel .lv-panel__title,.hra-panel .lv-panel__sub{margin-left:20px;margin-right:20px}
+table.roster--attendance{min-width:0}
+table.roster--coverage{min-width:900px}
+table.roster--exceptions{min-width:960px;table-layout:fixed}
+table.roster--exceptions thead th,table.roster--exceptions tbody td{padding:12px 10px;overflow:hidden;text-overflow:ellipsis}
+table.roster--exceptions th:nth-child(1){width:104px}
+table.roster--exceptions th:nth-child(2){width:15%}
+table.roster--exceptions th:nth-child(3){width:15%}
+table.roster--exceptions th:nth-child(7),table.roster--exceptions th:nth-child(8){width:84px}
+table.roster--exceptions th:nth-child(9){width:13%}
+table.roster--exceptions td.hra-shiftcell,table.roster--exceptions td.hra-statuscell{white-space:normal}
+.hra-shifttime{display:block;font:400 11px var(--sans);color:var(--ink-mute);font-feature-settings:"tnum"}
+table.roster--watch{min-width:0}
+table.roster--watch td.hra-wrap{white-space:normal;min-width:240px}
+.hrd-chart__marker{stroke:var(--ink-mute);stroke-width:1;stroke-dasharray:4 3;pointer-events:none}
+.hrd-chart__marker-label{fill:var(--ink-mute);font-size:10px;pointer-events:none}
+table.roster--exceptions tbody tr[data-emp]{cursor:pointer}
+table.roster--exceptions tbody tr[data-emp]:focus-visible{outline:2px solid var(--ink-3);outline-offset:-2px}
+.hra-shiftlink{all:unset;cursor:pointer;color:var(--signal);font-weight:500}
+.hra-shiftlink:hover{text-decoration:underline}
+.hra-shiftlink:focus-visible{outline:2px solid var(--signal);outline-offset:2px;border-radius:4px}
+.hra-away{border-bottom:1px dotted var(--ink-mute);cursor:help}
+.hra-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 20px 14px}
+.hra-tab{border:0;background:rgba(10,10,10,0.04);color:var(--ink);font:500 12px var(--sans);padding:8px 14px;border-radius:999px;cursor:pointer;transition:all .2s}
+.hra-tab:hover{background:rgba(10,10,10,0.1)}
+.hra-tab[aria-selected="true"]{background:var(--ink);color:#fafaf6}
+.hra-tab__count{margin-left:6px;opacity:.7;font-feature-settings:"tnum"}
+.hra-marker{margin-left:4px;font:600 10px var(--sans);color:var(--warn)}
+.hra-default{margin-left:4px;font:500 11px var(--sans);color:var(--ink-mute)}
+.hra-tag{margin-left:6px;font:500 11px var(--sans);padding:2px 8px;border-radius:999px;background:rgba(154,90,0,0.10);color:var(--warn)}
+.hra-drawer{width:min(640px,100%)}
+.hra-punches{width:100%;border-collapse:collapse}
+.hra-punches th{text-align:left;font:600 11px var(--sans);text-transform:uppercase;letter-spacing:1px;color:var(--ink-mute);padding:6px 8px;border-bottom:1px solid var(--hairline)}
+.hra-punches td{padding:8px;font-size:13px;color:var(--ink-3);border-bottom:1px solid var(--hairline)}

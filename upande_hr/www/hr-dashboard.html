@@ -317,8 +317,81 @@
     </div>
   </section>
   <section class="dash-section" data-section="attendance" hidden>
-    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Shift &amp; Attendance</h1></div>
-    <div class="card"><div class="empty-state">Coming soon</div></div>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Shift &amp; Attendance</h1>
+      <div class="pagehead__sub" id="hra-subtitle">Daily roll call: who is expected, who clocked in, and who needs follow-up</div>
+    </div>
+    <div class="filterbar" id="hra-filters">
+      <label class="datefield">Date <input type="text" id="hra-date" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Date (dd-mm-yyyy)"></label>
+      <div class="lv-chips" role="group" aria-label="Quick dates">
+        <button type="button" class="pillbtn hra-chip" data-chip="today">Today</button>
+        <button type="button" class="pillbtn hra-chip" data-chip="yesterday">Yesterday</button>
+      </div>
+    </div>
+    <div class="filterbar">
+      <input type="search" id="hra-search" placeholder="Search name or ID…" aria-label="Search employees">
+      <select id="hra-company" aria-label="Company"></select>
+      <select id="hra-farm" aria-label="Farm"></select>
+      <select id="hra-department" aria-label="Department"></select>
+      <select id="hra-designation" aria-label="Designation"></select>
+      <select id="hra-shift" aria-label="Shift"></select>
+      <button type="button" class="pillbtn" id="hra-clear">Clear</button>
+    </div>
+    <div class="filter-message" id="hra-date-error" role="alert" hidden>Enter a date as dd-mm-yyyy</div>
+    <div class="hra-cards" id="hra-cards"></div>
+    <div class="card hra-panel">
+      <h3 class="lv-panel__title">Shift coverage</h3>
+      <div class="lv-panel__sub">One row per shift for the chosen day. Click a shift to filter by it.</div>
+      <div class="tablewrap">
+        <table class="roster roster--attendance roster--coverage">
+          <thead><tr>
+            <th>Shift</th><th>Start–End</th>
+            <th class="num">Assigned</th>
+            <th class="num" title="On leave + Week off + Holiday">Away</th>
+            <th class="num">Expected</th><th class="num">Clocked in</th><th class="num">No clock-in</th>
+            <th class="num">Present</th><th class="num">Absent</th><th class="num">Late</th>
+            <th class="num">Attendance %</th>
+          </tr></thead>
+          <tbody id="hra-coverage-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="hra-coverage-empty" hidden>No employees match the current filters.</div>
+    </div>
+    <div id="hra-charts"></div>
+    <div class="card hra-panel" id="hra-exceptions">
+      <h3 class="lv-panel__title">Exceptions</h3>
+      <div class="hra-tabs" id="hra-tabs" role="tablist" aria-label="Exception lists"></div>
+      <div class="tablewrap">
+        <table class="roster roster--attendance roster--exceptions">
+          <thead><tr>
+            <th>Employee ID</th><th>Name</th><th>Shift</th><th>Farm</th><th>Department</th><th>Designation</th>
+            <th>First IN</th><th>Last OUT</th><th>Status</th>
+          </tr></thead>
+          <tbody id="hra-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="hra-empty" hidden>Nothing to show.</div>
+      <div class="pagination">
+        <button type="button" id="hra-prev">Previous</button>
+        <span class="pagination__label" id="hra-page-label"></span>
+        <button type="button" id="hra-next">Next</button>
+      </div>
+    </div>
+    <div id="hra-watch"></div>
+    <div class="hrd-drawer-backdrop" id="hra-drawer-backdrop" hidden>
+      <aside class="hrd-drawer lv-drawer hra-drawer" role="dialog" aria-modal="true" aria-labelledby="hra-drawer-title">
+        <div class="hrd-drawer__head">
+          <div>
+            <h2 class="hrd-drawer__title" id="hra-drawer-title"></h2>
+            <div class="hrd-drawer__sub" id="hra-drawer-sub"></div>
+          </div>
+          <button type="button" class="pillbtn" id="hra-drawer-close" aria-label="Close">Close</button>
+        </div>
+        <div id="hra-drawer-body"></div>
+        <div class="empty-state" id="hra-drawer-empty" hidden></div>
+      </aside>
+    </div>
   </section>
   <section class="dash-section" data-section="recruitment" hidden>
     <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Recruitment</h1></div>
@@ -344,5 +417,6 @@
 <script src="/assets/upande_hr/js/hr-dashboard-leave-balances.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-charts.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-leave.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-attendance.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}
