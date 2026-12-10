@@ -113,7 +113,7 @@
 
 		function render() {
 			el.innerHTML = "";
-			if (!hasData(rows)) {
+			if (!(opts._has || hasData)(rows)) {
 				var empty = document.createElement("div");
 				empty.className = "empty-state";
 				empty.textContent = opts.emptyText || "No data for this selection";
@@ -132,7 +132,7 @@
 			box.className = "hrd-chart__box";
 			var tableBox = document.createElement("div");
 			tableBox.className = "hrd-chart__table";
-			tableBox.innerHTML = tableHtml(rows, opts, withPct);
+			tableBox.innerHTML = typeof withPct === "function" ? withPct(rows, opts) : tableHtml(rows, opts, withPct);
 			wrap.appendChild(bar);
 			wrap.appendChild(box);
 			wrap.appendChild(tableBox);
@@ -165,7 +165,7 @@
 						x: x, y: y, width: Math.max(0, w), height: h, fill: "transparent",
 						"class": "hrd-chart__hit", tabindex: "0",
 						role: opts.onClick ? "button" : "img",
-						"aria-label": r.label + ": " + opts.fmt(r.value) + (r.pct !== undefined && r.pct !== null ? " (" + pctStr(r.pct) + "%)" : "")
+						"aria-label": r.aria || (r.label + ": " + opts.fmt(r.value) + (r.pct !== undefined && r.pct !== null ? " (" + pctStr(r.pct) + "%)" : ""))
 					}, svg);
 					if (opts.onClick) hit.style.cursor = "pointer";
 					function show(cx, cy) {
@@ -391,5 +391,288 @@
 		}, true);
 	}
 
-	HRDash.charts = { hbar: hbar, column: column, line: line, funnel: funnel, _ticks: ticks };
+	var uid = 0;
+	var MINUS = "−";
+
+	function signed(n) {
+		n = Number(n) || 0;
+		return (n > 0 ? "+" : n < 0 ? MINUS : "") + exactFmt(Math.abs(n));
+	}
+
+	function legendHtml(items) {
+		var esc = HRDash.esc;
+		return items.map(function (it) {
+			return '<span class="hrd-chart__legend-item"><span class="hrd-chart__swatch ' + it.cls + '"></span>' + esc(it.label) + "</span>";
+		}).join("");
+	}
+
+	function addLegend(ctx, items) {
+		var lg = document.createElement("div");
+		lg.className = "hrd-chart__legend";
+		lg.innerHTML = legendHtml(items);
+		ctx.svg.parentNode.insertBefore(lg, ctx.svg);
+	}
+
+	// Rows shaped for mount: value/label for hit targets, orig for callbacks.
+	function withOrig(opts) {
+		var o = {};
+		Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+		if (opts && opts.onClick) o.onClick = function (r) { opts.onClick(r.orig); };
+		return o;
+	}
+
+	function segClass(key) {
+		return "hrd-chart__seg--" + (key === "female" || key === "male" || key === "not_recorded" ? key : "other");
+	}
+
+	function stackedHbar(el, rows, opts) {
+		opts = opts || {};
+		var share = opts.mode === "share";
+		var esc = HRDash.esc;
+		rows = rows || [];
+		var keys = [], keyLabel = {};
+		rows.forEach(function (r) {
+			(r.segments || []).forEach(function (sg) {
+				if (keyLabel[sg.key] === undefined) { keys.push(sg.key); keyLabel[sg.key] = sg.label; }
+			});
+		});
+		function segOf(r, k) {
+			var v = 0;
+			(r.segments || []).forEach(function (sg) { if (sg.key === k) v = Number(sg.value) || 0; });
+			return v;
+		}
+		function pct(v, total) { return total > 0 ? (v / total) * 100 : 0; }
+		var adapted = rows.map(function (r) {
+			var total = Number(r.total) || 0;
+			return {
+				label: r.label, value: total, orig: r,
+				aria: r.label + ": " + (r.segments || []).map(function (sg) {
+					return sg.label + " " + defaultFormat(sg.value) + " (" + pctStr(pct(Number(sg.value) || 0, total)) + "%)";
+				}).join(", ") + "; total " + defaultFormat(total)
+			};
+		});
+		var o = withOrig(opts);
+		var fmt = opts.valueFormat || defaultFormat;
+		o.fmt = fmt;
+		function table(rs, op) {
+			var html = '<table class="roster">';
+			if (op.tableCaption) html += "<caption>" + esc(op.tableCaption) + "</caption>";
+			html += "<thead><tr><th>Label</th>" + keys.map(function (k) { return "<th>" + esc(keyLabel[k]) + "</th>"; }).join("") +
+				"<th>Total</th>" + (keys.length ? "<th>" + esc(keyLabel[keys[0]]) + " %</th>" : "") + "</tr></thead><tbody>";
+			rs.forEach(function (a) {
+				var r = a.orig, total = a.value;
+				html += "<tr><td>" + esc(r.label) + "</td>" + keys.map(function (k) { return "<td>" + esc(fmt(segOf(r, k))) + "</td>"; }).join("") +
+					"<td>" + esc(fmt(total)) + "</td>" +
+					(keys.length ? "<td>" + esc(pctStr(pct(segOf(r, keys[0]), total)) + "%") + "</td>" : "") + "</tr>";
+			});
+			return html + "</tbody></table>";
+		}
+		mount(el, adapted, o, "stacked", function (ctx) {
+			var W = ctx.width, band = BAR_H + BAR_GAP + 4, padR = share ? 8 : 64;
+			var labelW = Math.min(180, Math.round(W * 0.38));
+			var H = adapted.length * band;
+			var max = Math.max.apply(null, adapted.map(function (a) { return a.value; }));
+			var plotW = Math.max(20, W - labelW - padR);
+			setSvg(ctx.svg, W, H);
+			if (opts.legend) {
+				addLegend(ctx, keys.map(function (k) { return { cls: segClass(k), label: keyLabel[k] }; }));
+			}
+			var groups = [];
+			adapted.forEach(function (a, i) {
+				var r = a.orig, y = i * band + 2, total = a.value;
+				var lab = text(ctx.svg, labelW - 8, y + BAR_H / 2 + 4, truncate(r.label, labelW - 12), "end");
+				svgEl("title", {}, lab).textContent = r.label;
+				var g = svgEl("g", { "class": "hrd-chart__stack" }, ctx.svg);
+				groups.push(g);
+				var barW = total > 0 ? (share ? plotW : Math.max(2, Math.round((total / max) * plotW))) : 0;
+				var x = labelW;
+				keys.forEach(function (k) {
+					var v = segOf(r, k);
+					if (!(v > 0) || !(total > 0)) return;
+					var w = (v / total) * barW;
+					svgEl("rect", { x: x, y: y, width: w, height: BAR_H, "class": "hrd-chart__seg " + segClass(k) }, g);
+					var str = share ? pctStr(pct(v, total)) + "%" : fmt(v);
+					if (w >= str.length * CHAR_W + 8) {
+						var t = text(g, x + w / 2, y + BAR_H / 2 + 4, str, "middle");
+						t.setAttribute("class", "hrd-chart__text hrd-chart__segval " + segClass(k) + "-text");
+					}
+					x += w;
+				});
+				if (!share) {
+					var vt = text(ctx.svg, labelW + barW + 6, y + BAR_H / 2 + 4, fmt(total), "start");
+					vt.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
+				}
+				a.tip = "<strong>" + esc(r.label) + "</strong>" + (r.segments || []).map(function (sg) {
+					var v = Number(sg.value) || 0;
+					return "<br>" + esc(sg.label) + ": " + esc(fmt(v)) + " · " + esc(pctStr(pct(v, total))) + "%";
+				}).join("") + "<br>Total: " + esc(fmt(total));
+			});
+			ctx.setActive = function (act) {
+				groups.forEach(function (g, i) { g.style.opacity = act < 0 || act === i ? 1 : 0.55; });
+			};
+			ctx.setActive(-1);
+			adapted.forEach(function (a, i) { ctx.mark(i, 0, i * band, W, band, a.tip); });
+		}, table);
+	}
+
+	function waterfall(el, steps, opts) {
+		opts = opts || {};
+		steps = steps || [];
+		var esc = HRDash.esc;
+		var fmt = opts.valueFormat || defaultFormat;
+		// Running sums: totals reset to their value, others move it.
+		var run = 0;
+		var adapted = steps.map(function (s) {
+			var v = Number(s.value) || 0, from, to;
+			if (s.kind === "total") { from = 0; to = v; run = v; }
+			else { from = run; to = run + v; run = to; }
+			return { label: s.label, value: v, kind: s.kind, from: from, to: to, orig: s,
+				aria: s.label + ": " + (s.kind === "total" ? fmt(v) : signed(v)) + ", running total " + fmt(to) };
+		});
+		var o = withOrig(opts);
+		o.fmt = fmt;
+		o._has = function (rs) { return rs.some(function (a) { return a.value !== 0; }); };
+		function valStr(a) { return a.kind === "total" ? fmt(a.value) : signed(a.value); }
+		function table(rs, op) {
+			var html = '<table class="roster">';
+			if (op.tableCaption) html += "<caption>" + esc(op.tableCaption) + "</caption>";
+			html += "<thead><tr><th>Step</th><th>Value</th><th>Running total</th></tr></thead><tbody>";
+			rs.forEach(function (a) {
+				html += "<tr><td>" + esc(a.label) + "</td><td>" + esc(valStr(a)) + "</td><td>" + esc(fmt(a.to)) + "</td></tr>";
+			});
+			return html + "</tbody></table>";
+		}
+		mount(el, adapted, o, "waterfall", function (ctx) {
+			var W = ctx.width, H = 240, left = 48, top = 22, bottom = 26;
+			var plotW = W - left - 8, plotH = H - top - bottom;
+			var hi = Math.max.apply(null, adapted.map(function (a) { return Math.max(a.from, a.to, 0); }));
+			var tk = ticks(hi, adapted.every(function (a) { return a.value === Math.floor(a.value); })), max = tk[tk.length - 1];
+			setSvg(ctx.svg, W, H);
+			axisY(ctx, left, top, plotH, tk);
+			var id = "hrd-hatch-" + (++uid);
+			var defs = svgEl("defs", {}, ctx.svg);
+			var pat = svgEl("pattern", { id: id, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+			svgEl("rect", { width: 4, height: 4, "class": "hrd-chart__hatch-bg" }, pat);
+			svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 4, "class": "hrd-chart__hatch-line" }, pat);
+			function py(v) { return top + plotH - (Math.max(0, v) / max) * plotH; }
+			var n = adapted.length, band = plotW / n;
+			var bw = Math.max(4, Math.min(band - 8, 56));
+			var longest = Math.max.apply(null, adapted.map(function (a) { return String(a.label).length; }));
+			var labelStep = Math.max(1, Math.ceil((longest * CHAR_W + 8) / band));
+			var bars = [];
+			adapted.forEach(function (a, i) {
+				var cx = left + i * band + band / 2;
+				var isAdj = a.kind === "adjust";
+				var w = isAdj ? Math.max(4, Math.round(bw * 0.4)) : bw;
+				var y1 = py(Math.max(a.from, a.to)), y2 = py(Math.min(a.from, a.to));
+				var h = Math.max(2, y2 - y1);
+				var cls = "hrd-chart__wf hrd-chart__wf--" + (["total", "up", "down", "adjust"].indexOf(a.kind) >= 0 ? a.kind : "up");
+				var attrs = { x: cx - w / 2, y: y1, width: w, height: h, "class": cls };
+				if (isAdj) attrs.fill = "url(#" + id + ")";
+				bars.push(svgEl("rect", attrs, ctx.svg));
+				if (i < n - 1) {
+					var ny = py(a.to);
+					svgEl("line", { x1: cx + w / 2, x2: cx + band - Math.min(bw, 56) / 2, y1: ny, y2: ny, "class": "hrd-chart__marker" }, ctx.svg);
+				}
+				var vt = text(ctx.svg, cx, Math.max(12, y1 - 5), valStr(a), "middle");
+				vt.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
+				if (i % labelStep === 0) {
+					var lab = text(ctx.svg, cx, H - 8, labelStep > 1 ? String(a.label) : truncate(a.label, band - 4), "middle");
+					svgEl("title", {}, lab).textContent = a.label;
+				}
+				a.tip = "<strong>" + esc(a.label) + "</strong><br>" + esc(valStr(a)) +
+					(a.kind === "total" ? "" : "<br>Running total: " + esc(fmt(a.to)));
+			});
+			ctx.setActive = function (act) {
+				bars.forEach(function (b, i) { b.style.opacity = act < 0 || act === i ? 1 : 0.6; });
+			};
+			ctx.setActive(-1);
+			adapted.forEach(function (a, i) { ctx.mark(i, left + i * band, top, band, plotH + bottom, a.tip); });
+		}, table);
+	}
+
+	function mirror(el, rows, opts) {
+		opts = opts || {};
+		rows = rows || [];
+		var esc = HRDash.esc;
+		var upLabel = opts.upLabel || "Up", downLabel = opts.downLabel || "Down";
+		var fmt = opts.valueFormat || defaultFormat;
+		var adapted = rows.map(function (r) {
+			var up = Number(r.up) || 0, down = Number(r.down) || 0;
+			return { label: r.label, value: up + down, up: up, down: down, orig: r,
+				aria: r.label + ": " + upLabel + " " + defaultFormat(up) + ", " + downLabel + " " + defaultFormat(down) };
+		});
+		var o = withOrig(opts);
+		o.fmt = fmt;
+		function table(rs, op) {
+			var html = '<table class="roster">';
+			if (op.tableCaption) html += "<caption>" + esc(op.tableCaption) + "</caption>";
+			html += "<thead><tr><th>Label</th><th>" + esc(upLabel) + "</th><th>" + esc(downLabel) + "</th></tr></thead><tbody>";
+			rs.forEach(function (a) {
+				html += "<tr><td>" + esc(a.label) + "</td><td>" + esc(fmt(a.up)) + "</td><td>" + esc(fmt(a.down)) + "</td></tr>";
+			});
+			return html + "</tbody></table>";
+		}
+		mount(el, adapted, o, "mirror", function (ctx) {
+			var W = ctx.width, H = 260, left = 40, top = 12, bottom = 26;
+			var plotW = W - left - 8, plotH = H - top - bottom, half = plotH / 2, mid = top + half;
+			var maxV = Math.max.apply(null, adapted.map(function (a) { return Math.max(a.up, a.down); }));
+			var tk = ticks(maxV, adapted.every(function (a) { return a.up === Math.floor(a.up) && a.down === Math.floor(a.down); }));
+			var max = tk[tk.length - 1], n = tk.length - 1;
+			setSvg(ctx.svg, W, H);
+			addLegend(ctx, [{ cls: "hrd-chart__seg--up", label: upLabel }, { cls: "hrd-chart__seg--down", label: downLabel }]);
+			tk.forEach(function (t, k) {
+				[-1, 1].forEach(function (sgn) {
+					if (k === 0 && sgn === -1) return;
+					var y = mid - sgn * (half * k) / n;
+					svgEl("line", { x1: left, x2: W - 8, y1: y, y2: y, "class": k === 0 ? "hrd-chart__axis" : "hrd-chart__grid" }, ctx.svg);
+					text(ctx.svg, left - 6, y + 4, exactFmt(t), "end");
+				});
+			});
+			var band = plotW / adapted.length, bw = Math.max(2, Math.min(band - BAR_GAP * 2, 28));
+			var longest = Math.max.apply(null, adapted.map(function (a) { return String(a.label).length; }));
+			var labelStep = Math.max(1, Math.ceil((longest * CHAR_W + 8) / band));
+			var showVals = band >= 30;
+			var bars = [];
+			adapted.forEach(function (a, i) {
+				var x = left + i * band + (band - bw) / 2, cx = left + i * band + band / 2;
+				var hu = a.up > 0 ? Math.max(2, Math.round((a.up / max) * half)) : 0;
+				var hd = a.down > 0 ? Math.max(2, Math.round((a.down / max) * half)) : 0;
+				var pair = [];
+				if (hu) {
+					pair.push(svgEl("path", { d: barPath(x, mid - hu, bw, hu, "up"), "class": "hrd-chart__seg--up" }, ctx.svg));
+					if (showVals) {
+						var ut = text(ctx.svg, cx, mid - hu - 4, fmt(a.up), "middle");
+						ut.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
+					}
+				}
+				if (hd) {
+					var c = Math.min(RADIUS, hd, bw / 2), y = mid;
+					pair.push(svgEl("path", {
+						d: "M" + x + "," + y + " V" + (y + hd - c) + " A" + c + "," + c + " 0 0 0 " + (x + c) + "," + (y + hd) +
+							" H" + (x + bw - c) + " A" + c + "," + c + " 0 0 0 " + (x + bw) + "," + (y + hd - c) + " V" + y + " Z",
+						"class": "hrd-chart__seg--down"
+					}, ctx.svg));
+					if (showVals) {
+						var dt = text(ctx.svg, cx, mid + hd + 12, fmt(a.down), "middle");
+						dt.setAttribute("class", "hrd-chart__text hrd-chart__val hrd-chart__halo");
+					}
+				}
+				bars.push(pair);
+				if (i % labelStep === 0) {
+					var lab = text(ctx.svg, cx, H - 8, labelStep > 1 ? String(a.label) : truncate(a.label, band - 4), "middle");
+					svgEl("title", {}, lab).textContent = a.label;
+				}
+				a.tip = "<strong>" + esc(a.label) + "</strong><br>" + esc(upLabel) + ": " + esc(fmt(a.up)) +
+					"<br>" + esc(downLabel) + ": " + esc(fmt(a.down));
+			});
+			ctx.setActive = function (act) {
+				bars.forEach(function (pair, i) { pair.forEach(function (p) { p.style.opacity = act < 0 || act === i ? 1 : 0.6; }); });
+			};
+			ctx.setActive(-1);
+			adapted.forEach(function (a, i) { ctx.mark(i, left + i * band, top, band, plotH + bottom, a.tip); });
+		}, table);
+	}
+
+	HRDash.charts = { hbar: hbar, column: column, line: line, funnel: funnel, stackedHbar: stackedHbar, waterfall: waterfall, mirror: mirror, _ticks: ticks };
 })();

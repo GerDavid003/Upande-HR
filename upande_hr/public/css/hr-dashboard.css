@@ -164,6 +164,24 @@ td.is-negative{color:var(--danger);font-weight:600}
 .hrd-chart__table{overflow:auto;max-height:360px}
 .hrd-chart__table caption{text-align:left;font:600 12px var(--sans);color:var(--ink-mute);padding:6px 16px}
 
+.hrd-chart__legend{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 6px;font:400 12px var(--sans);color:var(--ink-3)}
+.hrd-chart__legend-item{display:inline-flex;align-items:center;gap:6px}
+.hrd-chart__swatch{width:10px;height:10px;border-radius:2px;display:inline-block}
+.hrd-chart__seg--female,.hrd-chart__seg--up{fill:var(--signal);fill-opacity:1;background:var(--signal)}
+.hrd-chart__seg--male,.hrd-chart__seg--down,.hrd-chart__seg--other{fill:var(--signal);fill-opacity:.4;background:color-mix(in srgb,var(--signal) 40%,var(--surface-2))}
+.hrd-chart__seg--not_recorded{fill:var(--ink-mute);fill-opacity:.35;background:color-mix(in srgb,var(--ink-mute) 35%,var(--surface-2))}
+.hrd-chart__seg{stroke:var(--surface-2);stroke-width:1}
+.hrd-chart__segval{pointer-events:none;font-weight:600}
+.hrd-chart__seg--female-text{fill:#fff}
+.hrd-chart__seg--male-text,.hrd-chart__seg--other-text,.hrd-chart__seg--not_recorded-text{fill:var(--ink)}
+.hrd-chart__wf--total{fill:var(--signal);fill-opacity:1}
+.hrd-chart__wf--up{fill:var(--signal);fill-opacity:.55}
+.hrd-chart__wf--down{fill:var(--signal);fill-opacity:.3;stroke:var(--signal);stroke-width:1}
+.hrd-chart__wf--adjust{stroke:var(--ink-mute);stroke-width:1}
+.hrd-chart__hatch-bg{fill:var(--surface-2)}
+.hrd-chart__hatch-line{stroke:var(--ink-mute);stroke-width:1.5}
+.hrd-chart__axis{stroke:var(--ink-mute);stroke-width:1}
+
 /* LEAVE */
 .lv-chips{display:inline-flex;gap:6px;flex-wrap:wrap}
 .lv-chip.is-active{background:var(--ink);color:#fafaf6}
