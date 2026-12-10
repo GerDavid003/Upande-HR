@@ -37,6 +37,14 @@ def records_start():
 	return min(found) if found else None
 
 
+def coverage(start, end, rec_start):
+	"""How much of the period the records cover: exits are dated only from records start.
+	"none" = wholly before it (exits unknown, not zero), "partial" = it starts inside, else "full"."""
+	if rec_start is None or end < rec_start:
+		return "none"
+	return "partial" if start < rec_start else "full"
+
+
 def _latest_by_employee(names, sql):
 	"""{employee: latest date} from a grouped query taking an `names` tuple."""
 	result = {}

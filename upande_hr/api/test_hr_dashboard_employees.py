@@ -1,11 +1,15 @@
+from io import BytesIO
 from unittest.mock import patch
 
 import frappe
+from openpyxl import load_workbook
 from frappe.tests import IntegrationTestCase
 from dateutil.relativedelta import relativedelta
 from frappe.utils import getdate
 
 from upande_hr.api.hr_dashboard_employees import (
+	EXPORT_HEADER,
+	export_employees,
 	NOT_ASSIGNED,
 	effective_holiday_lists,
 	effective_shifts,
@@ -195,6 +199,31 @@ class IntegrationTestEmployeesEndpoints(IntegrationTestCase):
 		frappe.set_user(user.name)
 		self.assertRaises(frappe.PermissionError, get_employees)
 		self.assertRaises(frappe.PermissionError, get_employee_filter_options)
+		self.assertRaises(frappe.PermissionError, export_employees)
+
+	def _export(self, **filters):
+		frappe.response.clear()
+		export_employees(**filters)
+		self.assertEqual(frappe.response["type"], "binary")
+		sheet = load_workbook(BytesIO(frappe.response["filecontent"])).active
+		return sheet, list(sheet.iter_rows(values_only=True))
+
+	def test_export_matches_get_employees(self):
+		for filters in ({}, {"status": "Active"}, {"status": "Active", "sort_by": "department", "sort_order": "desc"}):
+			sheet, rows = self._export(**filters)
+			self.assertEqual(sheet.title, "Employees")
+			self.assertEqual(list(rows[0]), EXPORT_HEADER)
+			# all matching rows, not just one page
+			self.assertEqual(len(rows) - 1, get_employees(**filters)["total"])
+		self.assertRegex(frappe.response["filename"], r"^employees-\d{2}-\d{2}-\d{4}\.xlsx$")
+
+	def test_export_respects_search_and_dates_are_text(self):
+		first = get_employees(status="Active", page_length=1)["employees"][0]
+		_, rows = self._export(status="Active", search=first["name"])
+		self.assertEqual(len(rows) - 1, get_employees(status="Active", search=first["name"])["total"])
+		row = next(r for r in rows[1:] if r[0] == first["name"])
+		joined = getdate(first["date_of_joining"]).strftime("%d-%m-%Y")
+		self.assertEqual(row[EXPORT_HEADER.index("Date of Joining")], joined)
 
 	def test_total_and_cards_match_db(self):
 		result = get_employees()

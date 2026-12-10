@@ -47,6 +47,17 @@
 		};
 	}
 
+	function exportExcel() {
+		var p = params(0);
+		delete p.start;
+		delete p.page_length;
+		var query = Object.keys(p)
+			.filter(function (k) { return p[k] !== undefined && p[k] !== null && p[k] !== ""; })
+			.map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(p[k]); })
+			.join("&");
+		window.location.href = "/api/method/upande_hr.api.hr_dashboard_employees.export_employees?" + query;
+	}
+
 	function link(name, label) {
 		return '<a class="rowlink" href="/app/employee/' + encodeURIComponent(name) +
 			'" target="_blank" rel="noopener">' + H.dash(label) + "</a>";
@@ -255,7 +266,7 @@
 			designation: $("emp-designation"), department: $("emp-department"),
 			employmentType: $("emp-employment-type"), unit: $("emp-unit"), branch: $("emp-branch"),
 			shift: $("emp-shift"), holiday: $("emp-holiday-list"), holidayOptions: $("emp-holiday-list-options"),
-			clear: $("emp-clear"), body: $("emp-body"), empty: $("emp-empty"),
+			clear: $("emp-clear"), exportBtn: $("emp-export"), body: $("emp-body"), empty: $("emp-empty"),
 			prev: $("emp-prev"), next: $("emp-next"), pageLabel: $("emp-page-label"),
 		};
 
@@ -266,6 +277,7 @@
 		els.search.addEventListener("input", H.debounce(reload, 300));
 		els.holiday.addEventListener("change", applyHolidayList);
 		els.clear.addEventListener("click", clearFilters);
+		els.exportBtn.addEventListener("click", exportExcel);
 		Array.prototype.forEach.call(document.querySelectorAll("table.roster--employees .sortbtn"), function (btn) {
 			btn.addEventListener("click", function () { onSort(btn.getAttribute("data-sort")); });
 		});

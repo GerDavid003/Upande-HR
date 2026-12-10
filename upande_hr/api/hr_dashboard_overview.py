@@ -28,7 +28,7 @@ from upande_hr.api.hr_dashboard_tenure import (
 	_period,
 	_tenure,
 )
-from upande_hr.api.leaver_engine import _chunks, exit_info, headcount_at, records_start, turnover
+from upande_hr.api.leaver_engine import _chunks, coverage, exit_info, headcount_at, records_start, turnover
 from upande_hr.api.leave_balance_engine import days_in_range
 
 NO_FARM = "(No farm)"
@@ -71,16 +71,8 @@ def _context(from_date, to_date, company, farm, today, state_only=False):
 		"leavers": leavers,
 		"info": exit_info(leavers),
 		"start": rec_start,
-		"coverage": None if state_only else _coverage(start, end, rec_start),
+		"coverage": None if state_only else coverage(start, end, rec_start),
 	}
-
-
-def _coverage(start, end, rec_start):
-	"""How much of the period the records cover: exits are dated only from records start.
-	"none" = wholly before it (exits unknown, not zero), "partial" = it starts inside, else "full"."""
-	if rec_start is None or end < rec_start:
-		return "none"
-	return "partial" if start < rec_start else "full"
 
 
 def _gender_key(e):

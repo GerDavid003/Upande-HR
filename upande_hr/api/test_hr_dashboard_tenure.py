@@ -1,4 +1,5 @@
 import time
+from unittest.mock import patch
 from datetime import date
 
 import frappe
@@ -17,7 +18,7 @@ from upande_hr.api.hr_dashboard_tenure import (
 	get_tenure_summary,
 	get_tenure_watchlist,
 )
-from upande_hr.api.leaver_engine import exit_info
+from upande_hr.api.leaver_engine import exit_info, records_start
 
 HR = "teddy@upande.com"
 RESTRICTED = "pkiarie@karenroses.com"
@@ -174,8 +175,9 @@ class IntegrationTestTenureApi(IntegrationTestCase):
 
 	def test_leavers_by_month_dated_only(self):
 		data = summary()
-		self.assertEqual(sum(p["value"] for p in data["charts"]["leavers_by_month"]), data["cards"]["exits"])
-		for p in data["charts"]["leavers_by_month"]:
+		points = [p for p in data["charts"]["leavers_by_month"] if p["value"] is not None]
+		self.assertEqual(sum(p["value"] for p in points), data["cards"]["exits"])
+		for p in points:
 			self.assertEqual(p["recorded"] + p["estimated"], p["value"])
 		leavers = frappe.get_all(
 			"Employee",
@@ -189,6 +191,30 @@ class IntegrationTestTenureApi(IntegrationTestCase):
 			data["notes"]["before_records_hidden"],
 			sum(1 for v in info.values() if v["basis"] == "before_records"),
 		)
+
+	def test_period_before_records_start_is_unknown(self):
+		rec_start = records_start()
+		if rec_start is None or rec_start.year < 2:
+			self.skipTest("no records start")
+		end = add_days(rec_start, -1)
+		data = summary(str(add_days(end, -364)), str(end))
+		self.assertEqual(data["period"]["coverage"], "none")
+		for key in ("exits", "exits_recorded", "exits_estimated", "turnover_rate"):
+			self.assertIsNone(data["cards"][key])
+		for p in data["charts"]["leavers_by_month"]:
+			self.assertIsNone(p["value"])
+			self.assertIsNone(p["recorded"])
+			self.assertIsNone(p["estimated"])
+
+	def test_period_straddling_records_start_is_partial(self):
+		rec_start = records_start()
+		if rec_start is None:
+			self.skipTest("no records start")
+		data = summary(str(add_days(rec_start, -100)), str(add_days(rec_start, 100)))
+		self.assertEqual(data["period"]["coverage"], "partial")
+		for key in ("exits", "exits_recorded", "exits_estimated", "turnover_rate"):
+			self.assertIsNotNone(data["cards"][key])
+		self.assertEqual(summary()["period"]["coverage"], "partial" if getdate(FROM) < rec_start else "full")
 
 	def test_still_with_us_shape(self):
 		points = summary()["charts"]["still_with_us"]
@@ -317,7 +343,8 @@ class IntegrationTestTenureApi(IntegrationTestCase):
 			self.assertGreaterEqual(data["notes"]["negative_stay_excluded"], 1)
 			# Neither odd leaver is an exit in a period ending today.
 			self.assertLessEqual(data["cards"]["exits"], base["cards"]["exits"])
-			self.assertEqual(sum(p["value"] for p in data["charts"]["leavers_by_month"]), data["cards"]["exits"])
+			self.assertEqual(
+				sum(p["value"] or 0 for p in data["charts"]["leavers_by_month"]), data["cards"]["exits"])
 			self.assertEqual(
 				sum(p["value"] for p in data["charts"]["stay_before_leaving"]) + data["notes"]["negative_stay_excluded"],
 				self._dated_exit_count(),
@@ -327,7 +354,9 @@ class IntegrationTestTenureApi(IntegrationTestCase):
 		finally:
 			frappe.db.rollback(save_point="odd")
 
+	@patch("upande_hr.api.hr_dashboard_tenure.records_start", lambda: date(2000, 1, 1))
 	def test_leaver_before_joining_still_counts_as_exit(self):
+		# records start is moved back so the odd exit date is inside the covered period
 		name = self._employee("Left")
 		doj = getdate(frappe.db.get_value("Employee", name, "date_of_joining"))
 		odd = add_days(doj, -30)

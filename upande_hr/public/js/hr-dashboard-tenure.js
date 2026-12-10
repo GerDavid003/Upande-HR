@@ -186,9 +186,20 @@
 		sub("under_1y", pct(c.under_1y_pct) + " of active");
 		put("over_10y", num(c.over_10y));
 		sub("over_10y", pct(c.over_10y_pct) + " of active");
-		put("exits", num(c.exits));
-		sub("exits", num(c.exits_recorded) + " recorded · " + num(c.exits_estimated) + " estimated");
-		put("turnover_rate", pct(c.turnover_rate));
+		var cover = data.period && data.period.coverage;
+		var from = H.formatDate(data.records_start);
+		if (cover === "none") {
+			put("exits", "–");
+			sub("exits", "before records began (" + from + ")");
+			put("turnover_rate", "–");
+			sub("turnover_rate", "before records began (" + from + ")");
+		} else {
+			put("exits", num(c.exits));
+			sub("exits", num(c.exits_recorded) + " recorded · " + num(c.exits_estimated) + " estimated" +
+				(cover === "partial" ? " · dated from " + from + "; earlier exits unknown" : ""));
+			put("turnover_rate", pct(c.turnover_rate));
+			sub("turnover_rate", cover === "partial" ? "of average headcount · dated from " + from : "of average headcount");
+		}
 		put("joiners", num(c.joiners));
 		put("undated_exits", num(c.undated_exits));
 		put("contracts_due", num(c.contracts_due));
@@ -270,9 +281,13 @@
 		var hidden = Number(notes.before_records_hidden) || 0;
 		chartSub("leavers", "Exits with a recorded or estimated date, " + period +
 			(hidden > 0 ? ". " + num(hidden) + " left before records (not shown)" : ""));
-		C.column(chartEl("leavers"), withNotes(ch.leavers_by_month, function (p) {
+		var leaverPoints = (ch.leavers_by_month || []).filter(function (p) { return p.value !== null && p.value !== undefined; });
+		C.column(chartEl("leavers"), summary.period && summary.period.coverage === "none" ? [] : withNotes(leaverPoints, function (p) {
 			return num(p.recorded) + " recorded · " + num(p.estimated) + " estimated";
-		}), { valueFormat: peopleFmt, emptyText: "No exits in this period", tableCaption: "Leavers per month" });
+		}), {
+			valueFormat: peopleFmt, tableCaption: "Leavers per month",
+			emptyText: summary.period && summary.period.coverage === "none" ? "Before records began (" + H.formatDate(summary.records_start) + ")" : "No exits in this period",
+		});
 
 		chartSub("department", "Median years of service of active employees, as of " + today + ". Click a bar to filter.");
 		C.hbar(chartEl("department"), withNotes(ch.tenure_by_department, function (p) { return plural(p.count, "person", "people"); }), {

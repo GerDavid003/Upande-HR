@@ -5,6 +5,7 @@ import re
 import frappe
 from dateutil.relativedelta import relativedelta
 from frappe.utils import getdate
+from frappe.utils.xlsxutils import make_xlsx
 
 from upande_hr.api.hr_dashboard import (
 	STATUS_OPTIONS,
@@ -208,27 +209,10 @@ def _matches(value, wanted):
 	return value == wanted
 
 
-@frappe.whitelist()
-def get_employees(
-	company=None,
-	status=None,
-	designation=None,
-	department=None,
-	employment_type=None,
-	unit=None,
-	branch=None,
-	shift=None,
-	holiday_list=None,
-	search=None,
-	sort_by=None,
-	sort_order=None,
-	start=0,
-	page_length=50,
+def _matching_rows(
+	company, status, designation, department, employment_type, unit, branch, shift, holiday_list, search, sort_by, sort_order
 ):
-	check_hr_manager()
-	start = max(int(start), 0)
-	page_length = min(max(int(page_length), 0), 500)
-
+	"""Every employee matching the filters, scoped to the user's companies and sorted."""
 	filters = _company_conditions([], company)
 	for fieldname, value in (
 		("status", status),
@@ -252,7 +236,33 @@ def get_employees(
 	if holiday_list:
 		rows = [r for r in rows if _matches(r["holiday_list"], holiday_list)]
 
-	rows = _sort_rows(rows, sort_by, sort_order)
+	return _sort_rows(rows, sort_by, sort_order)
+
+
+@frappe.whitelist()
+def get_employees(
+	company=None,
+	status=None,
+	designation=None,
+	department=None,
+	employment_type=None,
+	unit=None,
+	branch=None,
+	shift=None,
+	holiday_list=None,
+	search=None,
+	sort_by=None,
+	sort_order=None,
+	start=0,
+	page_length=50,
+):
+	check_hr_manager()
+	start = max(int(start), 0)
+	page_length = min(max(int(page_length), 0), 500)
+
+	rows = _matching_rows(
+		company, status, designation, department, employment_type, unit, branch, shift, holiday_list, search, sort_by, sort_order
+	)
 	cards = {
 		"total": len(rows),
 		"male": sum(1 for r in rows if r["gender"] == "Male"),
@@ -265,6 +275,99 @@ def get_employees(
 		"total": len(rows),
 		"cards": cards,
 	}
+
+
+EXPORT_HEADER = [
+	"Employee ID",
+	"Full Name",
+	"Company",
+	"Gender",
+	"Date of Birth",
+	"Age",
+	"Date of Joining",
+	"Years of Service",
+	"Status",
+	"Designation",
+	"Department",
+	"Employment Type",
+	"Employee Category",
+	"Unit/Division",
+	"Business Unit",
+	"Branch",
+	"Holiday List",
+	"Shift",
+	"National ID",
+	"KRA PIN",
+	"SHA No",
+	"NSSF No",
+	"Relieving Date",
+	"Reason for Exit",
+]
+
+
+def _export_date(value):
+	return getdate(value).strftime("%d-%m-%Y") if value else ""
+
+
+def _export_service(service):
+	if not service:
+		return ""
+	years, months = service["years"], service["months"]
+	return f"{years} {'yr' if years == 1 else 'yrs'} {months} {'mo' if months == 1 else 'mos'}"
+
+
+@frappe.whitelist()
+def export_employees(
+	company=None,
+	status=None,
+	designation=None,
+	department=None,
+	employment_type=None,
+	unit=None,
+	branch=None,
+	shift=None,
+	holiday_list=None,
+	search=None,
+	sort_by=None,
+	sort_order=None,
+):
+	check_hr_manager()
+	rows = _matching_rows(
+		company, status, designation, department, employment_type, unit, branch, shift, holiday_list, search, sort_by, sort_order
+	)
+	_add_age_and_service(rows)
+	data = [EXPORT_HEADER] + [
+		[
+			r["name"],
+			r["employee_name"] or "",
+			r["company"] or "",
+			r["gender"] or "",
+			_export_date(r["date_of_birth"]),
+			"" if r["age"] is None else r["age"],
+			_export_date(r["date_of_joining"]),
+			_export_service(r["years_of_service"]),
+			r["status"] or "",
+			r["designation"] or "",
+			r["department"] or "",
+			r["employment_type"] or "",
+			r["employee_category"] or "",
+			r["custom_farm"] or "",
+			r["custom_business_unit"] or "",
+			r["branch"] or "",
+			r["holiday_list"] or "",
+			(r["shift"] + (" (default)" if r["shift_is_default"] else "")) if r["shift"] else "",
+			r["national_id"] or "",
+			r["tax_id"] or "",
+			r["sha_no"] or "",
+			r["nssf_no"] or "",
+			_export_date(r["relieving_date"]),
+			r["reason_for_exit"] or "",
+		]
+		for r in rows
+	]
+	frappe.response["filename"] = f"employees-{getdate().strftime('%d-%m-%Y')}.xlsx"
+	frappe.response["filecontent"] = make_xlsx(data, "Employees").getvalue()
+	frappe.response["type"] = "binary"
 
 
 COMPANY_INDEPENDENT_OPTIONS = ("employment_types",)
