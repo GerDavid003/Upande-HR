@@ -22,16 +22,16 @@ def _chunks(items, size=1000):
 
 
 def _min_date(sql):
-	value = frappe.db.sql(sql)[0][0]
-	return getdate(value) if value else None
+	rows = frappe.db.sql(sql)
+	return getdate(rows[0][0]) if rows and rows[0][0] else None
 
 
 def records_start():
 	"""Earliest date across submitted Attendance, Employee Checkin and submitted Salary Slip."""
 	found = [
-		_min_date("select min(attendance_date) from `tabAttendance` where docstatus = 1"),
-		_min_date("select min(date(time)) from `tabEmployee Checkin`"),
-		_min_date("select min(start_date) from `tabSalary Slip` where docstatus = 1"),
+		_min_date("select attendance_date from `tabAttendance` where docstatus = 1 order by attendance_date limit 1"),
+		_min_date("select min(time) from `tabEmployee Checkin`"),
+		_min_date("select start_date from `tabSalary Slip` where docstatus = 1 order by start_date limit 1"),
 	]
 	found = [d for d in found if d]
 	return min(found) if found else None
