@@ -11,7 +11,7 @@ from frappe.utils import add_days, add_months, cint, getdate
 
 from upande_hr.api.hr_dashboard import _company_conditions, check_hr_manager
 from upande_hr.api.hr_dashboard_employees import _like_term
-from upande_hr.api.leaver_engine import exit_info, records_start, tenure_years, turnover
+from upande_hr.api.leaver_engine import coverage, exit_info, records_start, tenure_years, turnover
 
 EMPLOYEE_FIELDS = [
 	"name",
@@ -241,6 +241,9 @@ def _summary(from_date, to_date, today, filters):
 	undated = [e for e in leavers if info[e["name"]]["basis"] != "recorded"]
 	before_records = sum(1 for e in leavers if info[e["name"]]["basis"] == "before_records")
 
+	cover = coverage(start, end, rec_start)
+	unknown = cover == "none"
+
 	cards = {
 		"active": len(snapshot),
 		"median_tenure": round(median(tenures), 1) if tenures else None,
@@ -249,10 +252,10 @@ def _summary(from_date, to_date, today, filters):
 		"under_1y_pct": _pct(under_1y, len(snapshot)),
 		"over_10y": over_10y,
 		"over_10y_pct": _pct(over_10y, len(snapshot)),
-		"exits": flow["exits"],
-		"exits_recorded": flow["recorded"],
-		"exits_estimated": flow["estimated"],
-		"turnover_rate": flow["rate"],
+		"exits": None if unknown else flow["exits"],
+		"exits_recorded": None if unknown else flow["recorded"],
+		"exits_estimated": None if unknown else flow["estimated"],
+		"turnover_rate": None if unknown else flow["rate"],
 		"joiners": len(joiners),
 		"undated_exits": len(undated),
 		"contracts_due": len(_contracts(snapshot, today)),
@@ -289,9 +292,9 @@ def _summary(from_date, to_date, today, filters):
 			{
 				"label": _month_label(m),
 				"month": str(m),
-				"value": leaver_counts[m]["recorded"] + leaver_counts[m]["estimated"],
-				"recorded": leaver_counts[m]["recorded"],
-				"estimated": leaver_counts[m]["estimated"],
+				"value": None if _unknown_month(m, rec_start) else leaver_counts[m]["recorded"] + leaver_counts[m]["estimated"],
+				"recorded": None if _unknown_month(m, rec_start) else leaver_counts[m]["recorded"],
+				"estimated": None if _unknown_month(m, rec_start) else leaver_counts[m]["estimated"],
 			}
 			for m in _months(start, end)
 		],
@@ -303,12 +306,17 @@ def _summary(from_date, to_date, today, filters):
 	}
 	return {
 		"today": str(today),
-		"period": {"from": str(start), "to": str(end)},
+		"period": {"from": str(start), "to": str(end), "coverage": cover},
 		"records_start": str(rec_start) if rec_start else None,
 		"cards": cards,
 		"charts": charts,
 		"notes": {"before_records_hidden": before_records, "negative_stay_excluded": negative},
 	}
+
+
+def _unknown_month(month, rec_start):
+	"""A month wholly before records start has unknown exits, not none."""
+	return rec_start is None or add_months(month, 1) <= rec_start
 
 
 def _still_with_us(everyone, today):
