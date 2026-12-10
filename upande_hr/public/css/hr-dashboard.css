@@ -309,3 +309,20 @@ table.roster--w8 th:nth-child(8){width:14%}
 .hrt-sort{all:unset;cursor:pointer;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit}
 .hrt-sort:hover{color:var(--ink)}
 .hrt-sort:focus-visible{outline:2px solid var(--ink-3);outline-offset:2px;border-radius:4px}
+
+/* RECRUITMENT */
+table.roster--rec{min-width:0;table-layout:fixed}
+table.roster--rec thead th,table.roster--rec tbody td{padding:12px 10px;overflow:hidden;text-overflow:ellipsis}
+table.roster--rec td.num,table.roster--rec th.num{text-align:right}
+table.roster--rec td .rowlink{display:inline}
+table.roster--rec tbody tr[data-opening]{cursor:pointer}
+table.roster--rec tbody tr[data-opening]:focus-visible{outline:2px solid var(--ink-3);outline-offset:-2px}
+table.roster--recruit thead th{font-size:10px;letter-spacing:.6px}
+table.roster--recruit th:nth-child(1){width:19%}
+table.roster--recruit th:nth-child(2),table.roster--recruit th:nth-child(3){width:11%}
+table.roster--recruit th:nth-child(4),table.roster--recruit th:nth-child(5){width:90px}
+table.roster--recruit th:nth-child(6),table.roster--recruit th:nth-child(7){width:50px}
+table.roster--recruit th:nth-child(8),table.roster--recruit th:nth-child(9),table.roster--recruit th:nth-child(10),table.roster--recruit th:nth-child(11),table.roster--recruit th:nth-child(12){width:58px}
+table.roster--recruit th:nth-child(13){width:128px}
+@media (max-width:1000px){table.roster--rec{min-width:900px}}
+#hrr-panel-funnel,#hrr-panel-weekly,#hrr-panel-interviews,#hrr-panel-fill{grid-column:1/-1}

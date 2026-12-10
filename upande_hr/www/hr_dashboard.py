@@ -11,6 +11,7 @@ ASSET_FILES = (
 	("js", "hr-dashboard-leave.js"),
 	("js", "hr-dashboard-attendance.js"),
 	("js", "hr-dashboard-tenure.js"),
+	("js", "hr-dashboard-recruitment.js"),
 	("css", "hr-dashboard.css"),
 )
 
