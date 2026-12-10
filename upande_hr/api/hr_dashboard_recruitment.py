@@ -193,7 +193,7 @@ def applicant_stages(applicants):
 			"Interview", filters=[in_chunk, ["docstatus", "<", 2]], fields=["job_applicant", "status"], limit=0
 		):
 			reach(r["job_applicant"], 3 if r["status"] in INTERVIEWED_STATUSES else 2)
-		for r in frappe.get_list("Interview Feedback", filters=[in_chunk], fields=["job_applicant"], limit=0):
+		for r in frappe.get_list("Interview Feedback", filters=[in_chunk, ["docstatus", "=", 1]], fields=["job_applicant"], limit=0):
 			reach(r["job_applicant"], 3)
 		for r in frappe.get_list(
 			"Job Offer", filters=[in_chunk, ["docstatus", "<", 2]], fields=["job_applicant", "status"], limit=0
@@ -303,19 +303,28 @@ def _summary(from_date, to_date, today, f):
 	period_interviews = [i for i in interviews if _in_period(i["scheduled_on"], start, end)]
 	results = defaultdict(lambda: [0, 0])
 	feedback = {}
+	titles = Counter(o["job_title"] for o in openings.values())
 	for chunk in _chunks([i["name"] for i in period_interviews]):
 		for r in frappe.get_list(
-			"Interview Feedback", filters=[["interview", "in", chunk]], fields=["interview", "result"], limit=0
+			"Interview Feedback",
+			filters=[["interview", "in", chunk], ["docstatus", "=", 1]],
+			fields=["interview", "result"],
+			limit=0,
 		):
 			feedback.setdefault(r["interview"], []).append(r["result"])
 	for i in period_interviews:
-		key = openings[i["job_opening"]]["job_title"] if i.get("job_opening") in openings else NOT_RECORDED
+		if i.get("job_opening") in openings:
+			opening = openings[i["job_opening"]]
+			title = opening["job_title"]
+			key = (i["job_opening"], f"{title} ({i['job_opening']})" if titles[title] > 1 else title)
+		else:
+			key = ("", NOT_RECORDED)
 		for result in feedback.get(i["name"], []):
 			results[key][1] += 1
 			results[key][0] += result == "Cleared"
 	interview_results = [
-		{"label": k, "value": round(c / t * 100, 1), "cleared": c, "total": t}
-		for k, (c, t) in sorted(results.items(), key=lambda kv: (-(kv[1][0] / kv[1][1]), kv[0]))
+		{"label": k[1], "value": round(c / t * 100, 1), "cleared": c, "total": t}
+		for k, (c, t) in sorted(results.items(), key=lambda kv: (-(kv[1][0] / kv[1][1]), kv[0][1], kv[0][0]))
 		if t
 	]
 
@@ -486,7 +495,13 @@ def _opening_detail(name):
 		for i, label in enumerate(STAGES, start=1)
 	]
 	pool = _rehire_rows({opening["designation"]}) if opening.get("designation") else []
-	return {"opening": opening, "requisition": requisition, "stages": stages, "rehire_pool": pool[:50]}
+	return {
+		"opening": opening,
+		"requisition": requisition,
+		"stages": stages,
+		"rehire_pool": pool[:50],
+		"rehire_total": len(pool),
+	}
 
 
 # ---------------------------------------------------------------- staffing

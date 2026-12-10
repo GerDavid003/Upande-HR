@@ -318,6 +318,58 @@ class IntegrationTestRecruitmentApi(IntegrationTestCase):
 		for r in detail["rehire_pool"]:
 			self.assertEqual(r["designation"], opening.designation)
 
+	def test_rehire_pool_reports_true_total(self):
+		designations = frappe.db.sql_list("select distinct designation from `tabJob Opening` where designation is not null")
+		best = None
+		for o in frappe.get_all("Job Opening", fields=["name", "designation"], filters={"designation": ["is", "set"]}):
+			detail = get_opening_detail(o.name)
+			self.assertIn("rehire_total", detail)
+			self.assertGreaterEqual(detail["rehire_total"], len(detail["rehire_pool"]))
+			self.assertLessEqual(len(detail["rehire_pool"]), 50)
+			self.assertEqual(detail["rehire_total"] > 50, len(detail["rehire_pool"]) == 50)
+			best = best or detail
+		if not designations or best is None:
+			self.skipTest("no opening with a designation")
+
+	def test_interview_results_by_opening_and_submitted_feedback(self):
+		data = summary()["charts"]["interview_results"]
+		labels = [r["label"] for r in data]
+		self.assertEqual(len(labels), len(set(labels)))
+		# Only submitted feedback on interviews scheduled in the period is counted.
+		expected = self._sql(
+			"""select count(*) from `tabInterview Feedback` f join `tabInterview` i on i.name = f.interview
+			where f.docstatus = 1 and i.scheduled_on between %s and %s""",
+			(FROM, TO),
+		)
+		self.assertEqual(sum(r["total"] for r in data), expected)
+		# One bar per Job Opening, labelled with its title (plus the ID when titles repeat).
+		titles = frappe.db.sql_list("select job_title from `tabJob Opening`")
+		for r in data:
+			if r["label"] == "Not recorded":
+				continue
+			self.assertTrue(any(r["label"] == t or r["label"].startswith(f"{t} (") for t in titles))
+		repeated = {t for t in titles if titles.count(t) > 1}
+		for r in data:
+			if r["label"] in repeated:
+				self.fail(f"{r['label']} is shared by two openings but has no ID")
+
+	def test_cancelled_and_draft_feedback_not_counted(self):
+		fb = frappe.db.sql("select name, interview, docstatus from `tabInterview Feedback` where docstatus = 1 limit 1")
+		if not fb:
+			self.skipTest("no submitted interview feedback")
+		name = fb[0][0]
+		base = summary(FROM, TO)["charts"]["interview_results"]
+		frappe.db.savepoint("fb")
+		try:
+			frappe.db.set_value("Interview Feedback", name, "docstatus", 2)
+			after = summary(FROM, TO)["charts"]["interview_results"]
+			self.assertLessEqual(sum(r["total"] for r in after), sum(r["total"] for r in base))
+			frappe.db.set_value("Interview Feedback", name, "docstatus", 0)
+			again = summary(FROM, TO)["charts"]["interview_results"]
+			self.assertEqual(sum(r["total"] for r in again), sum(r["total"] for r in after))
+		finally:
+			frappe.db.rollback(save_point="fb")
+
 	# ---- other
 
 	def test_period_validation(self):

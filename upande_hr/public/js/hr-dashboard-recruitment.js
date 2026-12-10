@@ -12,10 +12,11 @@
 	var NO_PERIOD = "Enter a valid period to see this.";
 
 	// Cards: [id, label, subtitle, panel to scroll to (clickable), key card]. Current state first, then the period.
+	// No card links to a list: each card's definition differs from the list nearest to it, so a click would show another number.
 	var ROWS = [
-		[["open_requisitions", "Open requisitions", "", "watch-overdue_requisitions", true], ["open_openings", "Open openings", "", "openings"],
-			["in_pipeline", "In pipeline", "applicants Open or Shortlisted"], ["interviews_awaiting", "Interviews awaiting feedback", "Pending or under review", "watch-stale_interviews"],
-			["offers_awaiting", "Offers awaiting reply", "", "watch-waiting_offers"]],
+		[["open_requisitions", "Open requisitions", "", null, true], ["open_openings", "Open openings", ""],
+			["in_pipeline", "In pipeline", "applicants Open or Shortlisted"], ["interviews_awaiting", "Interviews awaiting feedback", "Pending or under review"],
+			["offers_awaiting", "Offers awaiting reply", ""]],
 		[["applicants", "Applicants", "applied in the period", null, true], ["hires", "Hires", "joined in the period"],
 			["avg_time_to_fill", "Average time to fill", "requisition posted to filled"], ["avg_time_to_hire", "Average time to hire", "applied to joined"]],
 	];
@@ -602,8 +603,10 @@
 		return '<div class="lv-block"><h3 class="lv-block__title">' + H.esc(s.label) + " · " + num(rows.length) + "</h3>" + body + "</div>";
 	}
 
-	function poolBlock(rows) {
-		var head = '<h3 class="lv-block__title">Rehire pool · ' + num(rows.length) + "</h3>";
+	function poolBlock(rows, total) {
+		var n = total == null ? rows.length : total;
+		var count = n > rows.length ? num(rows.length) + " of " + num(n) : num(n);
+		var head = '<h3 class="lv-block__title">Rehire pool · ' + count + "</h3>";
 		if (!rows.length) return '<div class="lv-block">' + head + '<div class="pagehead__sub">No former employees with this designation.</div></div>';
 		return '<div class="lv-block">' + head + '<table class="hra-punches"><thead><tr><th>Employee</th><th>Name</th><th>Department</th><th>Exit date</th><th>Basis</th><th>Tenure</th></tr></thead><tbody>' +
 			rows.map(function (r) {
@@ -629,7 +632,7 @@
 				["Completed", date(r.completed_on)],
 			])
 			: '<div class="lv-block"><h3 class="lv-block__title">Requisition</h3><div class="pagehead__sub">No linked requisition.</div></div>';
-		html += (d.stages || []).map(stageBlock).join("") + poolBlock(d.rehire_pool || []);
+		html += (d.stages || []).map(stageBlock).join("") + poolBlock(d.rehire_pool || [], d.rehire_total);
 		els.drawerBody.innerHTML = html;
 	}
 

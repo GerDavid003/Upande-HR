@@ -327,6 +327,31 @@ class IntegrationTestTenureApi(IntegrationTestCase):
 		finally:
 			frappe.db.rollback(save_point="odd")
 
+	def test_leaver_before_joining_still_counts_as_exit(self):
+		name = self._employee("Left")
+		doj = getdate(frappe.db.get_value("Employee", name, "date_of_joining"))
+		odd = add_days(doj, -30)
+		day = str(odd)
+		frappe.db.savepoint("negexit")
+		try:
+			before = summary(day, day)
+			frappe.db.set_value("Employee", name, "relieving_date", odd)
+			after = summary(day, day)
+			self.assertEqual(after["cards"]["exits"], before["cards"]["exits"] + 1)
+			self.assertEqual(after["cards"]["exits_recorded"], before["cards"]["exits_recorded"] + 1)
+			self.assertEqual(sum(p["value"] for p in after["charts"]["leavers_by_month"]), after["cards"]["exits"])
+			# Left out of the stay chart only, and reported in its note.
+			self.assertEqual(after["notes"]["negative_stay_excluded"], before["notes"]["negative_stay_excluded"] + 1)
+			self.assertLessEqual(
+				sum(p["value"] for p in after["charts"]["stay_before_leaving"]),
+				sum(p["value"] for p in before["charts"]["stay_before_leaving"]),
+			)
+			# The employee is still in the Leavers list.
+			rows = get_tenure_employees("leavers", page_length=5000)["rows"]
+			self.assertIn(name, [r["employee"] for r in rows])
+		finally:
+			frappe.db.rollback(save_point="negexit")
+
 	def _dated_exit_count(self):
 		leavers = frappe.get_all(
 			"Employee",

@@ -209,8 +209,9 @@ def _base_row(e):
 
 
 def _usable_leavers(leavers, info):
-	"""Leavers whose exit does not precede their joining date (those are left out of
-	flow measures and counted in `negative_stay_excluded`)."""
+	"""Leavers whose exit does not precede their joining date. Only the "how long
+	leavers stayed" chart needs these; the rest are counted in `negative_stay_excluded`
+	but still count as exits and in turnover, by their exit date."""
 	good, negative = [], 0
 	for e in leavers:
 		entry = info[e["name"]]
@@ -234,7 +235,7 @@ def _summary(from_date, to_date, today, filters):
 	tenures = [_tenure(e, today) for e in snapshot]
 	under_1y = sum(1 for t in tenures if t < 1)
 	over_10y = sum(1 for t in tenures if t >= 10)
-	flow = turnover(start, end, active_all, usable, info, rec_start)
+	flow = turnover(start, end, active_all, leavers, info, rec_start)
 	joiners = [e for e in everyone if start <= getdate(e["date_of_joining"]) <= end]
 	undated = [e for e in leavers if info[e["name"]]["basis"] != "recorded"]
 	before_records = sum(1 for e in leavers if info[e["name"]]["basis"] == "before_records")
@@ -260,7 +261,7 @@ def _summary(from_date, to_date, today, filters):
 	for e in joiners:
 		joiner_counts[_month_key(e["date_of_joining"])] += 1
 	leaver_counts = defaultdict(lambda: {"recorded": 0, "estimated": 0})
-	for e in usable:
+	for e in leavers:
 		entry = info[e["name"]]
 		if entry["exit_date"] is not None and start <= entry["exit_date"] <= end:
 			leaver_counts[_month_key(entry["exit_date"])][entry["basis"]] += 1
