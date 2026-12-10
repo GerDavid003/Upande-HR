@@ -67,3 +67,19 @@ class IntegrationTestHRDashboardContext(IntegrationTestCase):
 		leave = html.index("hr-dashboard-leave.js?v={{ asset_version }}")
 		attendance = html.index("hr-dashboard-attendance.js?v={{ asset_version }}")
 		self.assertLess(leave, attendance)
+
+	def test_tenure_asset_is_registered_and_loaded_after_attendance(self):
+		self.assertIn(("js", "hr-dashboard-tenure.js"), hr_dashboard.ASSET_FILES)
+		with open(os.path.join(os.path.dirname(hr_dashboard.__file__), "hr-dashboard.html")) as f:
+			html = f.read()
+		attendance = html.index("hr-dashboard-attendance.js?v={{ asset_version }}")
+		tenure = html.index("hr-dashboard-tenure.js?v={{ asset_version }}")
+		self.assertLess(attendance, tenure)
+
+	def test_recruitment_asset_is_registered_and_loaded_after_tenure(self):
+		self.assertIn(("js", "hr-dashboard-recruitment.js"), hr_dashboard.ASSET_FILES)
+		with open(os.path.join(os.path.dirname(hr_dashboard.__file__), "hr-dashboard.html")) as f:
+			html = f.read()
+		tenure = html.index("hr-dashboard-tenure.js?v={{ asset_version }}")
+		recruitment = html.index("hr-dashboard-recruitment.js?v={{ asset_version }}")
+		self.assertLess(tenure, recruitment)
