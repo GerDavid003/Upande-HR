@@ -14,7 +14,8 @@
 	// Tiles in spec order: [key, label, kind, arrow direction]. dir: "bad_up" = up is red, "good_up" = up is green.
 	var TILES = [
 		["headcount", "Active headcount", "num", null, true],
-		["pct_female", "% female", "pct"],
+		["pct_female", "Female", "count"],
+		["pct_male", "Male", "count"],
 		["joiners", "Joiners", "num"],
 		["exits", "Exits", "num", "bad_up"],
 		["turnover", "Turnover rate", "pct", "bad_up"],
@@ -26,7 +27,8 @@
 	// Scorecard columns: [key, label, kind, heat]. heat: "low" = low needs attention, "high" = high needs attention, "mag" = magnitude only.
 	var COLS = [
 		["headcount", "Headcount", "num", null],
-		["pct_female", "% female", "pct", "mag"],
+		["pct_female", "% Female", "pct", "mag"],
+		["pct_male", "% Male", "pct", "mag"],
 		["attendance_rate", "Attendance", "pct", "low"],
 		["on_leave_today", "On leave", "num", "mag"],
 		["joiners", "Joiners", "num", "mag"],
@@ -64,7 +66,7 @@
 	}
 	function pct(v) { return Number(v).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%"; }
 	function years(v) { return Number(v).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " y"; }
-	var FORMAT = { num: num, pct: pct, years: years };
+	var FORMAT = { num: num, pct: pct, years: years, count: num };
 	function fmt(kind, v) { return isNone(v) ? "–" : FORMAT[kind](v); }
 	function peopleFmt(n) { return num(n) + " " + (Number(n) === 1 ? "person" : "people"); }
 
@@ -175,6 +177,7 @@
 	}
 
 	function subText(t, tile, period) {
+		if (t[2] === "count") return isNone(tile.value) ? "" : pct(tile.value) + " of active";
 		var cover = period && period.coverage;
 		if ((t[0] === "exits" || t[0] === "turnover") && tile && cover === "none") return "before records began (" + H.formatDate(period.records_start) + ")";
 		if (t[0] === "exits" && tile && !isNone(tile.value)) {
@@ -193,7 +196,7 @@
 	function renderTiles(tiles, period) {
 		TILES.forEach(function (t) {
 			var tile = tiles[t[0]];
-			var value = tile ? tile.value : null;
+			var value = tile ? (t[2] === "count" ? tile.count : tile.value) : null;
 			if (t[0] === "open_vacancies" && state.farm && tile && !tile.attributable) value = null;
 			$("hro-val-" + t[0]).textContent = fmt(t[2], value);
 			$("hro-sub-" + t[0]).textContent = tile ? subText(t, tile, period) : "";

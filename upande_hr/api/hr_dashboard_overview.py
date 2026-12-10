@@ -140,8 +140,16 @@ def _median_tenure(rows, today):
 	return round(median(values), 1) if values else None
 
 
+def _gender_count(rows, key):
+	return sum(1 for e in rows if _gender_key(e) == key)
+
+
 def _pct_female(rows):
-	return _pct(sum(1 for e in rows if _gender_key(e) == "female"), len(rows))
+	return _pct(_gender_count(rows, "female"), len(rows))
+
+
+def _pct_male(rows):
+	return _pct(_gender_count(rows, "male"), len(rows))
 
 
 def _flow(ctx, active, leavers, joiners_pool, start, end):
@@ -158,7 +166,8 @@ def _workforce(ctx):
 
 	tiles = {
 		"headcount": {"value": len(snapshot), "previous": None},
-		"pct_female": {"value": _pct_female(snapshot)},
+		"pct_female": {"value": _pct_female(snapshot), "count": _gender_count(snapshot, "female")},
+		"pct_male": {"value": _pct_male(snapshot), "count": _gender_count(snapshot, "male")},
 		"joiners": None,
 		"exits": None,
 		"turnover": None,
@@ -227,6 +236,7 @@ def _workforce(ctx):
 			"farm": farm,
 			"headcount": len(snap),
 			"pct_female": _pct_female(snap),
+			"pct_male": _pct_male(snap),
 			"joiners": None,
 			"exits": None,
 			"turnover": None,
@@ -379,6 +389,7 @@ def _overview(ctx, company, farm):
 		"farm": "Total",
 		"headcount": tiles["headcount"]["value"],
 		"pct_female": tiles["pct_female"]["value"],
+		"pct_male": tiles["pct_male"]["value"],
 		"attendance_rate": tiles["attendance_rate"] and tiles["attendance_rate"]["value"],
 		"on_leave_today": tiles["on_leave_today"]["value"],
 		"joiners": tiles["joiners"] and tiles["joiners"]["value"],

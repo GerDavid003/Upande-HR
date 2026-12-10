@@ -46,6 +46,22 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 			cards = get_tenure_summary(FROM, TO, company=company)["cards"]
 			self.assertEqual(wf["tiles"]["headcount"]["value"], cards["active"])
 
+	def test_gender_tiles_match_direct_count(self):
+		for company in (None, "Karen Roses"):
+			wf = self._nonempty(company=company)
+			tiles = wf["tiles"]
+			cond, args = ("", {"t": TODAY}) if not company else (" AND company = %(c)s", {"t": TODAY, "c": company})
+			for key, gender in (("pct_female", "Female"), ("pct_male", "Male")):
+				expected = frappe.db.sql(
+					"SELECT COUNT(*) FROM `tabEmployee` WHERE status = 'Active' AND date_of_joining <= %(t)s AND gender = %(g)s" + cond,
+					{**args, "g": gender},
+				)[0][0]
+				self.assertEqual(tiles[key]["count"], expected, key)
+				self.assertEqual(tiles[key]["value"], round(expected * 100 / tiles["headcount"]["value"], 1), key)
+			self.assertLessEqual(tiles["pct_female"]["value"] + tiles["pct_male"]["value"], 100.1)
+			for row in wf["scorecard_rows"].values():
+				self.assertIn("pct_male", row)
+
 	def test_exits_turnover_match_tenure(self):
 		for company in (None, "Karen Roses"):
 			tiles = workforce(company=company)["tiles"]
@@ -230,7 +246,7 @@ class IntegrationTestOverviewEndpoints(IntegrationTestCase):
 	def test_total_equals_tiles(self):
 		data = self._nonempty()
 		total, tiles = data["scorecard"]["total"], data["tiles"]
-		for col in ("headcount", "pct_female", "attendance_rate", "on_leave_today", "joiners", "exits", "turnover", "median_tenure", "open_vacancies"):
+		for col in ("headcount", "pct_female", "pct_male", "attendance_rate", "on_leave_today", "joiners", "exits", "turnover", "median_tenure", "open_vacancies"):
 			self.assertEqual(total[col], tiles[col]["value"], col)
 		self.assertEqual(total["farm"], "Total")
 		summary = _recruitment_summary(FROM, TO, TODAY, _recruitment_filters(None))
