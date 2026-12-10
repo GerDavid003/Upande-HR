@@ -2,11 +2,22 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate
 
-from upande_hr.api.hr_dashboard_overview import _context, _workforce
+import time
+
+from upande_hr.api.hr_dashboard_overview import (
+	ATTENDANCE_SQL,
+	_context,
+	_workforce,
+	get_overview,
+	get_overview_filter_options,
+)
+from upande_hr.api.hr_dashboard_recruitment import _filters as _recruitment_filters
+from upande_hr.api.hr_dashboard_recruitment import _summary as _recruitment_summary
 from upande_hr.api.hr_dashboard_tenure import _months, get_tenure_summary
 from upande_hr.api.leaver_engine import headcount_at
 
 HR = "teddy@upande.com"
+RESTRICTED = "pkiarie@karenroses.com"
 TODAY = getdate()
 FROM, TO = str(add_days(TODAY, -364)), str(TODAY)
 
@@ -146,3 +157,193 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 			self.assertEqual(sum(s["value"] for s in r["segments"]), r["total"])
 		self.assertEqual(sorted(wf["scorecard_rows"]), ["(No farm)", "F1"])
 		self.assertEqual(wf["scorecard_rows"]["(No farm)"]["headcount"], 10)
+
+
+def overview(**kw):
+	frappe.set_user(HR)
+	args = {"from_date": FROM, "to_date": TO}
+	args.update(kw)
+	return get_overview(**args)
+
+
+def available_mb():
+	with open("/proc/meminfo") as f:
+		for line in f:
+			if line.startswith("MemAvailable:"):
+				return int(line.split()[1]) // 1024
+	return 0
+
+
+class IntegrationTestOverviewEndpoints(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user(HR)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.response.clear()
+
+	def _nonempty(self, **kw):
+		data = overview(**kw)
+		if not data["tiles"]["headcount"]["value"]:
+			self.skipTest("no active employees in scope")
+		return data
+
+	def test_requires_hr_manager(self):
+		user = frappe.db.sql(
+			"""SELECT u.name FROM `tabUser` u WHERE u.enabled = 1 AND u.user_type = 'System User'
+			AND u.name NOT IN ('Administrator', 'Guest') AND NOT EXISTS (SELECT 1 FROM `tabHas Role` r
+			WHERE r.parent = u.name AND r.role = 'HR Manager') LIMIT 1"""
+		)
+		if not user:
+			self.skipTest("no enabled system user without the HR Manager role")
+		frappe.set_user(user[0][0])
+		for call in (lambda: get_overview(FROM, TO), get_overview_filter_options):
+			with self.assertRaises(frappe.PermissionError):
+				call()
+
+	def test_restricted_user_scope(self):
+		frappe.set_user(RESTRICTED)
+		karen = frappe.db.sql(
+			"""SELECT COUNT(*) FROM `tabEmployee` WHERE status = 'Active' AND date_of_joining <= %s
+			AND company = 'Karen Roses'""",
+			TODAY,
+		)[0][0]
+		data = get_overview(FROM, TO)
+		farms = {r["farm"] for r in data["scorecard"]["rows"]}
+		kaitet_farms = {
+			r[0] for r in frappe.db.sql(
+				"SELECT DISTINCT custom_farm FROM `tabEmployee` WHERE company != 'Karen Roses' AND custom_farm IS NOT NULL"
+			)
+		} - {
+			r[0] for r in frappe.db.sql(
+				"SELECT DISTINCT custom_farm FROM `tabEmployee` WHERE company = 'Karen Roses' AND custom_farm IS NOT NULL"
+			)
+		}
+		self.assertFalse(farms & kaitet_farms)
+		self.assertEqual(data["tiles"]["headcount"]["value"], karen)
+		self.assertTrue(set(get_overview_filter_options()["companies"]) <= {"Karen Roses"})
+
+	def test_total_equals_tiles(self):
+		data = self._nonempty()
+		total, tiles = data["scorecard"]["total"], data["tiles"]
+		for col in ("headcount", "pct_female", "attendance_rate", "on_leave_today", "joiners", "exits", "turnover", "median_tenure", "open_vacancies"):
+			self.assertEqual(total[col], tiles[col]["value"], col)
+		self.assertEqual(total["farm"], "Total")
+		summary = _recruitment_summary(FROM, TO, TODAY, _recruitment_filters(None))
+		self.assertEqual(total["open_vacancies"], summary["cards"]["vacancies"])
+		self.assertEqual(data["charts"]["funnel"], summary["charts"]["funnel"])
+
+	def test_scorecard_sorted_and_farm_sums(self):
+		data = self._nonempty()
+		rows = data["scorecard"]["rows"]
+		counts = [r["headcount"] for r in rows]
+		self.assertEqual(counts, sorted(counts, reverse=True))
+		for col in ("headcount", "joiners", "exits", "on_leave_today"):
+			self.assertEqual(sum(r[col] for r in rows), data["tiles"][col]["value"], col)
+
+	def test_on_leave_farm_sum(self):
+		data = self._nonempty()
+		self.assertEqual(
+			sum(r["on_leave_today"] for r in data["scorecard"]["rows"]), data["tiles"]["on_leave_today"]["value"]
+		)
+		expected = frappe.db.sql(
+			"""SELECT COUNT(DISTINCT la.employee) FROM `tabLeave Application` la
+			JOIN `tabEmployee` e ON e.name = la.employee AND e.status = 'Active' AND e.date_of_joining <= %(t)s
+			WHERE la.docstatus = 1 AND la.status = 'Approved' AND la.from_date <= %(t)s AND la.to_date >= %(t)s""",
+			{"t": TODAY},
+		)[0][0]
+		self.assertEqual(data["tiles"]["on_leave_today"]["value"], expected)
+
+	def test_attendance_rate_definition(self):
+		data = self._nonempty()
+		to = getdate(TO)
+		window = (add_days(to, -29), to)
+		rows = frappe.db.sql(
+			"""SELECT a.status, COUNT(*) FROM `tabAttendance` a
+			JOIN `tabEmployee` e ON e.name = a.employee AND e.status = 'Active' AND e.date_of_joining <= %s
+			WHERE a.docstatus = 1 AND a.attendance_date BETWEEN %s AND %s GROUP BY a.status""",
+			(TODAY, *window),
+		)
+		counts = dict(rows)
+		present = sum(counts.get(s, 0) for s in ("Present", "Work From Home", "Half Day"))
+		marked = present + counts.get("Absent", 0)
+		expected = round(100 * present / marked, 1) if marked else None
+		self.assertEqual(data["tiles"]["attendance_rate"]["value"], expected)
+		self.assertEqual(data["period"]["att_from"], str(window[0]))
+		self.assertEqual(data["period"]["att_prev_to"], str(add_days(window[0], -1)))
+		by_farm = data["charts"]["attendance_by_farm"]
+		rates = [c["value"] for c in by_farm]
+		known = [r for r in rates if r is not None]
+		self.assertEqual(known, sorted(known))
+		self.assertEqual(rates[len(known):], [None] * (len(rates) - len(known)))
+		self.assertEqual(sum(c["marked"] for c in by_farm), marked)
+
+	def test_leave_days_per_employee(self):
+		data = self._nonempty()
+		for c in data["charts"]["leave_by_farm"]:
+			self.assertEqual(c["value"], round(c["days"] / c["headcount"], 1), c["label"])
+		self.assertEqual(
+			sum(c["headcount"] for c in data["charts"]["leave_by_farm"]), data["tiles"]["headcount"]["value"]
+		)
+
+	def test_vacancy_attribution(self):
+		data = self._nonempty()
+		cells = [r["open_vacancies"] for r in data["scorecard"]["rows"]]
+		for cell in cells:
+			self.assertTrue(cell is None or isinstance(cell, int))
+		total = data["tiles"]["open_vacancies"]
+		self.assertLessEqual(sum(c for c in cells if c is not None), total["value"])
+		self.assertEqual(total["attributable"], sum(c for c in cells if c is not None))
+
+	def test_vacancy_with_farm_filter(self):
+		data = self._nonempty()
+		farms = [r for r in data["scorecard"]["rows"] if r["farm"] != "(No farm)"]
+		if not farms:
+			self.skipTest("no farms")
+		farm = farms[0]
+		narrowed = overview(farm=farm["farm"])
+		self.assertEqual(narrowed["tiles"]["open_vacancies"]["value"], farm["open_vacancies"])
+		self.assertEqual(narrowed["tiles"]["headcount"]["value"], farm["headcount"])
+
+	def test_invalid_period(self):
+		with self.assertRaises(frappe.ValidationError):
+			get_overview("2026-05-01", "2026-04-01")
+		data = get_overview("2026-05-01", "2026-04-01", state_only=1)
+		self.assertIsNone(data["period"])
+		self.assertTrue(data["tiles"]["headcount"]["value"])
+		self.assertTrue(data["distribution"]["farm"])
+		self.assertIsNone(data["tiles"]["attendance_rate"])
+		for key in ("joiners", "exits", "turnover"):
+			self.assertIsNone(data["tiles"][key])
+		for key in ("bridge", "flow_by_month", "attendance_by_farm", "leave_by_farm", "funnel"):
+			self.assertIsNone(data["charts"][key], key)
+		for row in data["scorecard"]["rows"]:
+			for col in ("joiners", "exits", "turnover", "attendance_rate"):
+				self.assertIsNone(row[col])
+		self.assertIsNotNone(data["tiles"]["open_vacancies"]["value"])
+
+	def test_empty_scope(self):
+		data = overview(farm="No Such Farm 123")
+		self.assertEqual(data["tiles"]["headcount"]["value"], 0)
+		self.assertIsNone(data["tiles"]["attendance_rate"]["value"])
+		self.assertEqual(data["scorecard"]["rows"], [])
+		self.assertEqual(data["scorecard"]["total"]["headcount"], 0)
+		for key in ("attendance_by_farm", "leave_by_farm", "flow_by_month", "tenure_bands"):
+			self.assertEqual(data["charts"][key], [], key)
+
+	def test_filter_options(self):
+		options = get_overview_filter_options()
+		self.assertEqual(sorted(options), ["companies", "farms"])
+
+	def test_attendance_uses_index(self):
+		plan = frappe.db.sql("EXPLAIN " + ATTENDANCE_SQL, {"from": add_days(TODAY, -29), "to": TODAY}, as_dict=True)
+		self.assertNotEqual(plan[0]["type"], "ALL", plan)
+		print("\nEXPLAIN attendance:", plan)
+
+	def test_speed(self):
+		if available_mb() < 1024:
+			self.skipTest(f"only {available_mb()} MB memory available (< 1 GB): timing would measure swap")
+		overview()
+		start = time.perf_counter()
+		overview()
+		self.assertLess(time.perf_counter() - start, 1.0)

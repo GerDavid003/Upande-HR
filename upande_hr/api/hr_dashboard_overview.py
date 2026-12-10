@@ -7,8 +7,13 @@ call, so exits and turnover agree with the Tenure section for the same scope.
 from collections import defaultdict
 from statistics import median
 
-from frappe.utils import add_days, getdate
+import frappe
+from frappe.utils import add_days, cint, getdate
 
+from upande_hr.api.hr_dashboard import check_hr_manager
+from upande_hr.api.hr_dashboard_attendance import PRESENT_STATUSES, _rate
+from upande_hr.api.hr_dashboard_recruitment import _filters as _recruitment_filters
+from upande_hr.api.hr_dashboard_recruitment import _openings_in_scope, _summary as _recruitment_summary
 from upande_hr.api.hr_dashboard_tenure import (
 	LEAVER_STATUSES,
 	NOT_SET,
@@ -23,10 +28,15 @@ from upande_hr.api.hr_dashboard_tenure import (
 	_period,
 	_tenure,
 )
-from upande_hr.api.leaver_engine import exit_info, headcount_at, records_start, turnover
+from upande_hr.api.leaver_engine import _chunks, exit_info, headcount_at, records_start, turnover
+from upande_hr.api.leave_balance_engine import days_in_range
 
 NO_FARM = "(No farm)"
 TOP_DESIGNATIONS = 15
+ATTENDANCE_WINDOW_DAYS = 30
+ATTENDANCE_SQL = """SELECT employee, status, COUNT(*) AS days FROM `tabAttendance`
+	WHERE docstatus = 1 AND attendance_date BETWEEN %(from)s AND %(to)s
+	GROUP BY employee, status"""
 GENDER_SEGMENTS = (("female", "Female"), ("male", "Male"), ("not_recorded", "Not recorded"))
 
 
@@ -219,3 +229,189 @@ def _workforce(ctx):
 		"flow_by_month": flow_by_month,
 		"tenure_bands": _band_points([_tenure(e, today) for e in snapshot], TENURE_BANDS),
 	}
+
+
+# ---------------------------------------------------------------- activity readers
+
+
+def _attendance_window(to_date, farm_of):
+	"""({farm: [present, marked]}, [present, marked]) for the 30 days ending `to_date`,
+	counting only employees in `farm_of`. One grouped query on the attendance_date index."""
+	rows = frappe.db.sql(
+		ATTENDANCE_SQL, {"from": add_days(to_date, 1 - ATTENDANCE_WINDOW_DAYS), "to": to_date}, as_dict=True
+	)
+	by_farm, total = defaultdict(lambda: [0, 0]), [0, 0]
+	for r in rows:
+		farm = farm_of.get(r["employee"])
+		if farm is None or r["status"] not in PRESENT_STATUSES + ("Absent",):
+			continue
+		present = r["status"] in PRESENT_STATUSES
+		for cell in (by_farm[farm], total):
+			cell[0] += r["days"] if present else 0
+			cell[1] += r["days"]
+	return by_farm, total
+
+
+def _approved_leave(employees, start, today):
+	"""Approved applications of `employees` that overlap [start, today]."""
+	rows = []
+	for chunk in _chunks(employees):
+		rows += frappe.db.sql(
+			"""SELECT name, employee, leave_type, from_date, to_date, total_leave_days, half_day, half_day_date
+			FROM `tabLeave Application`
+			WHERE employee IN %(employees)s AND docstatus = 1 AND status = 'Approved'
+			AND from_date <= %(to)s AND to_date >= %(from)s""",
+			{"employees": chunk, "from": start, "to": today},
+			as_dict=True,
+		)
+	return rows
+
+
+def _vacancies(ctx, company, farm):
+	"""(total open vacancies, {farm: vacancies credited}). A farm is credited with an opening
+	only when every Active employee of the opening's department is on that one farm."""
+	openings = [o for o in _openings_in_scope(_recruitment_filters(company)).values() if o["status"] == "Open"]
+	if farm:
+		active = [e for e in _load(_filters(company, None, None, None, None, None)) if e["status"] == "Active"]
+	else:
+		active = ctx["active_all"]
+	farms_of = defaultdict(set)
+	for e in active:
+		farms_of[e.get("department")].add(_farm(e))
+	total, credits = 0, defaultdict(int)
+	for o in openings:
+		count = cint(o["vacancies"])
+		total += count
+		owners = farms_of.get(o.get("department")) if o.get("department") else None
+		if owners and len(owners) == 1:
+			credits[next(iter(owners))] += count
+	return total, credits
+
+
+def _rate_of(cell):
+	return _rate(cell[0], cell[1], cell[1])
+
+
+# ---------------------------------------------------------------- assembly
+
+
+def _overview(ctx, company, farm):
+	wf = _workforce(ctx)
+	tiles, rows = wf["tiles"], wf["scorecard_rows"]
+	today, snapshot, state_only = ctx["today"], ctx["snapshot"], ctx["state_only"]
+	farm_of = {e["name"]: _farm(e) for e in snapshot}
+	headcount = defaultdict(int)
+	for f in farm_of.values():
+		headcount[f] += 1
+
+	leave_rows = _approved_leave(list(farm_of), today if state_only else ctx["from"], today) if farm_of else []
+	on_leave = defaultdict(set)
+	for r in leave_rows:
+		if getdate(r["from_date"]) <= today <= getdate(r["to_date"]):
+			on_leave[farm_of[r["employee"]]].add(r["employee"])
+	tiles["on_leave_today"] = {"value": sum(len(v) for v in on_leave.values())}
+
+	att_by_farm, att_total = None, None
+	leave_by_farm = None
+	period = None
+	tiles["attendance_rate"] = None
+	if not state_only:
+		att_to = ctx["to"]
+		att_by_farm, att_total = _attendance_window(att_to, farm_of)
+		_, prev_total = _attendance_window(add_days(att_to, -ATTENDANCE_WINDOW_DAYS), farm_of)
+		tiles["attendance_rate"] = {"value": _rate_of(att_total), "previous": _rate_of(prev_total)}
+		days = defaultdict(float)
+		per_app = days_in_range(leave_rows, ctx["from"], ctx["to"])
+		for r in leave_rows:
+			days[farm_of[r["employee"]]] += per_app[r["name"]]
+		leave_by_farm = [
+			{"label": f, "value": round(days[f] / n, 1), "days": round(days[f], 1), "headcount": n}
+			for f, n in sorted(headcount.items())
+		]
+		period = {
+			"from": str(ctx["from"]), "to": str(ctx["to"]),
+			"prev_from": str(ctx["prev_from"]), "prev_to": str(ctx["prev_to"]),
+			"att_from": str(add_days(att_to, 1 - ATTENDANCE_WINDOW_DAYS)), "att_to": str(att_to),
+			"att_prev_from": str(add_days(att_to, 1 - 2 * ATTENDANCE_WINDOW_DAYS)),
+			"att_prev_to": str(add_days(att_to, -ATTENDANCE_WINDOW_DAYS)),
+			"today": str(today),
+		}
+
+	total_vac, credits = _vacancies(ctx, company, farm)
+	attributable = sum(credits.values())
+	tiles["open_vacancies"] = {
+		"value": (credits.get(farm) or None) if farm else total_vac,
+		"attributable": attributable,
+	}
+
+	for name, row in rows.items():
+		row["attendance_rate"] = _rate_of(att_by_farm[name]) if att_by_farm is not None and name in att_by_farm else None
+		row["on_leave_today"] = len(on_leave.get(name, ()))
+		row["open_vacancies"] = credits.get(name) or None
+	ordered = sorted(rows.values(), key=lambda r: (-r["headcount"], r["farm"]))
+	total = {
+		"farm": "Total",
+		"headcount": tiles["headcount"]["value"],
+		"pct_female": tiles["pct_female"]["value"],
+		"attendance_rate": tiles["attendance_rate"] and tiles["attendance_rate"]["value"],
+		"on_leave_today": tiles["on_leave_today"]["value"],
+		"joiners": tiles["joiners"] and tiles["joiners"]["value"],
+		"exits": tiles["exits"] and tiles["exits"]["value"],
+		"turnover": tiles["turnover"] and tiles["turnover"]["value"],
+		"median_tenure": tiles["median_tenure"]["value"],
+		"open_vacancies": tiles["open_vacancies"]["value"],
+	}
+
+	attendance_chart = None
+	if att_by_farm is not None:
+		attendance_chart = sorted(
+			(
+				{"label": f, "value": _rate_of(att_by_farm[f]) if f in att_by_farm else None,
+				 "present": att_by_farm[f][0] if f in att_by_farm else 0,
+				 "marked": att_by_farm[f][1] if f in att_by_farm else 0}
+				for f in headcount
+			),
+			key=lambda c: (c["value"] is None, c["value"] or 0, c["label"]),
+		)
+	funnel = None
+	if not state_only:
+		funnel = _recruitment_summary(
+			str(ctx["from"]), str(ctx["to"]), today, _recruitment_filters(company)
+		)["charts"]["funnel"]
+
+	empty = not ctx["everyone"]
+	return {
+		"period": period,
+		"tiles": tiles,
+		"scorecard": {"rows": ordered, "total": total},
+		"distribution": wf["distribution"],
+		"charts": {
+			"bridge": wf["bridge"],
+			"flow_by_month": None if state_only else ([] if empty else wf["flow_by_month"]),
+			"attendance_by_farm": attendance_chart,
+			"leave_by_farm": leave_by_farm,
+			"funnel": funnel,
+			"tenure_bands": [] if empty else wf["tenure_bands"],
+		},
+	}
+
+
+# ---------------------------------------------------------------- endpoints
+
+
+@frappe.whitelist()
+def get_overview_filter_options(company=None):
+	check_hr_manager()
+	everyone = _load(_filters(None, None, None, None, None, None))
+	rows = _load(_filters(company, None, None, None, None, None)) if company else everyone
+	return {
+		"companies": sorted({r["company"] for r in everyone if r.get("company")}),
+		"farms": sorted({r["custom_farm"] for r in rows if r.get("custom_farm")}),
+	}
+
+
+@frappe.whitelist()
+def get_overview(from_date=None, to_date=None, company=None, farm=None, state_only=0):
+	check_hr_manager()
+	ctx = _context(from_date, to_date, company, farm, getdate(), state_only=bool(cint(state_only)))
+	return _overview(ctx, company, farm)
