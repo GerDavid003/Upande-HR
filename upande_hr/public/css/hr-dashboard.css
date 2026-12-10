@@ -318,12 +318,13 @@ table.roster--rec td .rowlink{display:inline}
 table.roster--rec tbody tr[data-opening]{cursor:pointer}
 table.roster--rec tbody tr[data-opening]:focus-visible{outline:2px solid var(--ink-3);outline-offset:-2px}
 table.roster--recruit thead th{font-size:10px;letter-spacing:.6px}
-table.roster--recruit th:nth-child(1){width:14%}
-table.roster--recruit th:nth-child(2),table.roster--recruit th:nth-child(3){width:10%}
-table.roster--recruit th:nth-child(4),table.roster--recruit th:nth-child(5){width:108px}
+table.roster--recruit th:nth-child(1){width:15%}
+table.roster--recruit th:nth-child(2){width:11%}
+table.roster--recruit th:nth-child(3){width:13%}
+table.roster--recruit th:nth-child(4),table.roster--recruit th:nth-child(5){width:100px}
 table.roster--recruit th:nth-child(6),table.roster--recruit th:nth-child(7){width:48px}
 table.roster--recruit th:nth-child(8),table.roster--recruit th:nth-child(9),table.roster--recruit th:nth-child(10),table.roster--recruit th:nth-child(11),table.roster--recruit th:nth-child(12){width:58px}
-table.roster--recruit th:nth-child(13){width:150px}
+table.roster--recruit th:nth-child(13){width:142px}
 table.roster--recruit th.num,table.roster--recruit td.num{padding-left:4px;padding-right:8px}
 @media (max-width:1000px){table.roster--rec{min-width:900px}}
 #hrr-panel-funnel,#hrr-panel-weekly,#hrr-panel-interviews,#hrr-panel-fill{grid-column:1/-1}

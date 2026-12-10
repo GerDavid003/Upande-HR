@@ -394,7 +394,7 @@
 				return "<tr>" + linkCell("staffing-plan", r.plan) + textCell(r.company) + '<td title="' + H.esc(period) + '">' + H.esc(period) + "</td>" +
 					textCell(r.designation) + numCell(r.planned) + numCell(r.live_headcount) + numCell(r.gap) + numCell(r.open_vacancies) +
 					'<td class="num">' + money(r.estimated_cost) + "</td></tr>";
-			}, ["190px", "14%", "210px", "15%", "80px", "70px", "70px", "80px", "11%"]);
+			}, ["190px", "13%", "210px", "14%", "80px", "70px", "70px", "92px", "11%"]);
 	}
 
 	function loadStaffing() {
