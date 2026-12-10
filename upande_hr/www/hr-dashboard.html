@@ -40,8 +40,51 @@
 {% raw %}
 <div class="page">
   <section class="dash-section" data-section="overview" hidden>
-    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Overview</h1></div>
-    <div class="card"><div class="empty-state">Coming soon</div></div>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Overview</h1>
+      <div class="pagehead__sub" id="hro-subtitle">Workforce at a glance: headcount, movement, attendance and recruitment</div>
+    </div>
+    <div class="filterbar" id="hro-filters">
+      <label class="datefield">From <input type="text" id="hro-from" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Period from (dd-mm-yyyy)"></label>
+      <label class="datefield">To <input type="text" id="hro-to" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Period to (dd-mm-yyyy)"></label>
+      <div class="lv-chips" role="group" aria-label="Quick periods">
+        <button type="button" class="pillbtn hra-chip" data-chip="last12">Last 12 months</button>
+        <button type="button" class="pillbtn hra-chip" data-chip="this_year">This year</button>
+        <button type="button" class="pillbtn hra-chip" data-chip="last_year">Last year</button>
+        <button type="button" class="pillbtn hra-chip" data-chip="last30">Last 30 days</button>
+      </div>
+    </div>
+    <div class="filterbar">
+      <select id="hro-company" aria-label="Company"></select>
+      <span class="hro-farmchip" id="hro-farm-chip" hidden><span id="hro-farm-chip-label"></span><button type="button" id="hro-farm-chip-clear" aria-label="Remove farm filter">&times;</button></span>
+      <button type="button" class="pillbtn" id="hro-clear">Clear</button>
+    </div>
+    <div class="filter-message" id="hro-date-error" role="alert" hidden></div>
+    <div class="hro-tiles" id="hro-tiles"></div>
+    <div class="card hra-panel" id="hro-scorecard">
+      <h3 class="lv-panel__title">Farm scorecard</h3>
+      <div class="lv-panel__sub">Click a farm to filter the whole page. Shading: darker = needs attention for attendance (low), exits and turnover (high); darker = higher for the other columns.</div>
+      <div class="tablewrap">
+        <table class="roster roster--overview" id="hro-sc-table">
+          <thead><tr>
+            <th>Farm</th><th class="num">Headcount</th><th class="num">% female</th><th class="num">Attendance</th><th class="num">On leave</th>
+            <th class="num">Joiners</th><th class="num">Exits</th><th class="num">Turnover</th><th class="num">Median tenure</th><th class="num">Vacancies</th>
+          </tr></thead>
+          <tbody id="hro-sc-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="hro-sc-empty" hidden>No employees match the current filters.</div>
+    </div>
+    <div class="hro-disthead">
+      <div><h3 class="lv-panel__title">Workforce distribution</h3><div class="lv-panel__sub" id="hro-dist-sub"></div></div>
+      <div class="lv-chips" id="hro-toggle" role="group" aria-label="Distribution display">
+        <button type="button" class="pillbtn hra-chip is-active" data-mode="count" aria-pressed="true">Counts</button>
+        <button type="button" class="pillbtn hra-chip" data-mode="share" aria-pressed="false">%</button>
+      </div>
+    </div>
+    <div class="lv-charts hro-charts hro-dist" id="hro-dist"></div>
+    <div class="lv-charts hro-charts" id="hro-charts"></div>
   </section>
   <section class="dash-section" data-section="employees" hidden>
     <div class="pagehead">
@@ -539,5 +582,6 @@
 <script src="/assets/upande_hr/js/hr-dashboard-attendance.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-tenure.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-recruitment.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-overview.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}
