@@ -22,8 +22,8 @@
 	];
 	var PANELS = [
 		["bands", "Tenure bands"], ["joiners", "Joiners per month"], ["leavers", "Leavers per month"],
-		["department", "Median tenure by department"], ["etype", "Median tenure by employment type"], ["age", "Age bands"],
-		["stay", "How long leavers stayed"], ["still", "Still with us, by month joined"],
+		["age", "Age bands"], ["stay", "How long leavers stayed"], ["still", "Still with us, by month joined"],
+		["etype", "Median tenure by employment type"], ["department", "Median tenure by department"],
 	];
 	var WATCH = [
 		["anniversaries", "Work anniversaries, next 30 days", "Milestones of 5, 10, 15, 20, 25, 30 and 35 years", "No milestones in the next 30 days"],
@@ -36,7 +36,7 @@
 
 	var els = {};
 	var state = {
-		start: 0, total: 0, kind: "active", requestId: 0, summaryId: 0, optionsRequestId: 0, detailId: 0,
+		start: 0, total: 0, kind: "active", sort: { active: "tenure_desc", leavers: "exit_desc" }, requestId: 0, summaryId: 0, optionsRequestId: 0, detailId: 0,
 		optionsFailed: false, summaryFailed: false, tableFailed: false, lastFocus: null, watchIds: {}, watch: {},
 	};
 
@@ -53,7 +53,10 @@
 		return n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 	}
 
-	function years(v) { return v === null || v === undefined ? "–" : num(v) + " y"; }
+	function years(v) {
+		if (v === null || v === undefined) return "–";
+		return Number(v).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " y";
+	}
 	function pct(v) { return v === null || v === undefined ? "–" : Number(v).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%"; }
 	function plural(n, one, many) { return num(n) + " " + (Number(n) === 1 ? one : many); }
 	function peopleFmt(n) { return plural(n, "person", "people"); }
@@ -132,11 +135,19 @@
 	}
 
 	function reload() {
-		if (!datesValid()) return;
-		markChips();
-		loadSummary();
+		// the employee list and watch lists do not depend on the period, so they always load
 		loadWatchlists();
 		loadTable(0);
+		markChips();
+		if (!datesValid()) {
+			// do not leave the previous period's numbers under the error message
+			state.summaryId++;
+			state.summaryFailed = false;
+			clearSummary();
+			clearCharts();
+			return;
+		}
+		loadSummary();
 	}
 
 	// ---- cards -------------------------------------------------------------
@@ -333,8 +344,15 @@
 		var cols = kind === "active"
 			? ["Employee ID", "Name", "Farm", "Department", "Designation", "Employment type", "Joined", "Tenure"]
 			: ["Employee ID", "Name", "Farm", "Department", "Designation", "Joined", "Left", "Basis", "Tenure"];
+		var cur = state.sort[kind];
 		return "<tr>" + cols.map(function (c) {
-			return "<th" + (c === "Tenure" ? ' class="num"' : "") + ">" + H.esc(c) + "</th>";
+			var sortKey = c === "Tenure" ? "tenure" : (kind === "leavers" && c === "Left" ? "exit" : "");
+			if (!sortKey) return "<th>" + H.esc(c) + "</th>";
+			var on = cur.indexOf(sortKey) === 0;
+			var dir = on ? (/_asc$/.test(cur) ? "ascending" : "descending") : "none";
+			var arrow = on ? (dir === "ascending" ? " ▲" : " ▼") : "";
+			return '<th aria-sort="' + dir + '"' + (c === "Tenure" ? ' class="num"' : "") + '><button type="button" class="hrt-sort" data-sort="' + sortKey + '">' +
+				H.esc(c) + arrow + "</button></th>";
 		}).join("") + "</tr>";
 	}
 
@@ -369,15 +387,21 @@
 		setPager(rows.length);
 	}
 
+	function onSort(key) {
+		var cur = state.sort[state.kind];
+		// first click: longest/latest first; clicking the active tenure column again flips direction
+		state.sort[state.kind] = key === "exit" ? "exit_desc" : (cur === "tenure_desc" ? "tenure_asc" : "tenure_desc");
+		loadTable(0);
+	}
+
 	function loadTable(start) {
-		if (!datesValid()) return;
 		var id = ++state.requestId;
 		state.tableFailed = false;
 		var p = scopeParams();
 		p.kind = state.kind;
 		p.start = start;
 		p.page_length = PAGE_LENGTH;
-		p.sort = state.kind === "active" ? "tenure_desc" : "exit_desc";
+		p.sort = state.sort[state.kind];
 		H.apiCall("hr_dashboard_tenure.get_tenure_employees", p)
 			.then(function (data) {
 				if (id !== state.requestId) return;
@@ -432,7 +456,7 @@
 	var WATCH_VIEWS = {
 		anniversaries: function (rows) {
 			return watchTable([["Employee ID"], ["Name"], ["Farm"], ["Department"], ["Date"], ["Years", 1]], rows, function (r) {
-				return "<tr>" + who(r) + "<td>" + H.esc(H.formatDate(r.date)) + '</td><td class="num">' + num(r.years) + "</td></tr>";
+				return "<tr>" + who(r) + "<td>" + H.esc(H.formatDate(r.date)) + '</td><td class="num">' + years(r.years) + "</td></tr>";
 			}, "roster--w6");
 		},
 		contracts: function (rows) {
@@ -656,6 +680,10 @@
 		els.next.addEventListener("click", function () { loadTable(state.start + PAGE_LENGTH); });
 		Array.prototype.forEach.call(document.querySelectorAll("#hrt-filters .hra-chip"), function (b) {
 			b.addEventListener("click", function () { setChip(b.getAttribute("data-chip")); reload(); });
+		});
+		els.head.addEventListener("click", function (e) {
+			var b = e.target.closest ? e.target.closest("button[data-sort]") : null;
+			if (b) onSort(b.getAttribute("data-sort"));
 		});
 		els.body.addEventListener("click", function (e) {
 			if (e.target.closest && e.target.closest("a")) return;

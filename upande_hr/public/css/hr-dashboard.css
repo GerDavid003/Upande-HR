@@ -305,3 +305,7 @@ table.roster--w8 th:nth-child(6){width:16%}
 table.roster--w8 th:nth-child(7){width:11%}
 table.roster--w8 th:nth-child(8){width:14%}
 @media (max-width:1000px){table.roster--tenure,table.roster--tenure-watch{min-width:900px}}
+#hrt-panel-etype,#hrt-panel-department{grid-column:1/-1}
+.hrt-sort{all:unset;cursor:pointer;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit}
+.hrt-sort:hover{color:var(--ink)}
+.hrt-sort:focus-visible{outline:2px solid var(--ink-3);outline-offset:2px;border-radius:4px}
