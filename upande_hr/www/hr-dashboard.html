@@ -398,8 +398,62 @@
     <div class="card"><div class="empty-state">Coming soon</div></div>
   </section>
   <section class="dash-section" data-section="tenure" hidden>
-    <div class="pagehead"><div class="pagehead__eyebrow">Upande HR</div><h1 class="pagehead__title">Tenure</h1></div>
-    <div class="card"><div class="empty-state">Coming soon</div></div>
+    <div class="pagehead">
+      <div class="pagehead__eyebrow">Upande HR</div>
+      <h1 class="pagehead__title">Tenure</h1>
+      <div class="pagehead__sub" id="hrt-subtitle">How long people stay, who is leaving, and which dates need attention</div>
+    </div>
+    <div class="filterbar" id="hrt-filters">
+      <label class="datefield">From <input type="text" id="hrt-from" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Period from (dd-mm-yyyy)"></label>
+      <label class="datefield">To <input type="text" id="hrt-to" placeholder="dd-mm-yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Period to (dd-mm-yyyy)"></label>
+      <div class="lv-chips" role="group" aria-label="Quick periods">
+        <button type="button" class="pillbtn hra-chip" data-chip="last12">Last 12 months</button>
+        <button type="button" class="pillbtn hra-chip" data-chip="this_year">This year</button>
+        <button type="button" class="pillbtn hra-chip" data-chip="last_year">Last year</button>
+      </div>
+    </div>
+    <div class="filterbar">
+      <input type="search" id="hrt-search" placeholder="Search name or ID…" aria-label="Search employees">
+      <select id="hrt-company" aria-label="Company"></select>
+      <select id="hrt-farm" aria-label="Farm"></select>
+      <select id="hrt-department" aria-label="Department"></select>
+      <select id="hrt-designation" aria-label="Designation"></select>
+      <select id="hrt-employment-type" aria-label="Employment type"></select>
+      <button type="button" class="pillbtn" id="hrt-clear">Clear</button>
+    </div>
+    <div class="filter-message" id="hrt-date-error" role="alert" hidden></div>
+    <div class="hra-cards" id="hrt-cards"></div>
+    <div id="hrt-charts"></div>
+    <div class="card hra-panel" id="hrt-employees">
+      <h3 class="lv-panel__title">Employees</h3>
+      <div class="hra-tabs" id="hrt-tabs" role="tablist" aria-label="Employee lists"></div>
+      <div class="tablewrap">
+        <table class="roster roster--attendance roster--tenure" id="hrt-table">
+          <thead id="hrt-head"></thead>
+          <tbody id="hrt-body"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="hrt-empty" hidden>Nothing to show.</div>
+      <div class="pagination">
+        <button type="button" id="hrt-prev">Previous</button>
+        <span class="pagination__label" id="hrt-page-label"></span>
+        <button type="button" id="hrt-next">Next</button>
+      </div>
+    </div>
+    <div id="hrt-watch"></div>
+    <div class="hrd-drawer-backdrop" id="hrt-drawer-backdrop" hidden>
+      <aside class="hrd-drawer lv-drawer hra-drawer" role="dialog" aria-modal="true" aria-labelledby="hrt-drawer-title">
+        <div class="hrd-drawer__head">
+          <div>
+            <h2 class="hrd-drawer__title" id="hrt-drawer-title"></h2>
+            <div class="hrd-drawer__sub" id="hrt-drawer-sub"></div>
+          </div>
+          <button type="button" class="pillbtn" id="hrt-drawer-close" aria-label="Close">Close</button>
+        </div>
+        <div id="hrt-drawer-body"></div>
+        <div class="empty-state" id="hrt-drawer-empty" hidden></div>
+      </aside>
+    </div>
   </section>
 </div>
 {% endraw %}
@@ -418,5 +472,6 @@
 <script src="/assets/upande_hr/js/hr-dashboard-charts.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-leave.js?v={{ asset_version }}"></script>
 <script src="/assets/upande_hr/js/hr-dashboard-attendance.js?v={{ asset_version }}"></script>
+<script src="/assets/upande_hr/js/hr-dashboard-tenure.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}

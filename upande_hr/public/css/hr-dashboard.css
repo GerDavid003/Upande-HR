@@ -266,3 +266,42 @@ table.roster--exceptions tbody tr[data-emp]:focus-visible{outline:2px solid var(
 .hra-punches{width:100%;border-collapse:collapse}
 .hra-punches th{text-align:left;font:600 11px var(--sans);text-transform:uppercase;letter-spacing:1px;color:var(--ink-mute);padding:6px 8px;border-bottom:1px solid var(--hairline)}
 .hra-punches td{padding:8px;font-size:13px;color:var(--ink-3);border-bottom:1px solid var(--hairline)}
+
+/* TENURE */
+.hrt-slot{position:relative;min-width:0}
+.hrt-row--4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1100px){.hrt-row--4,.hrt-row--5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hrt-charts{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:900px){.hrt-charts{grid-template-columns:1fr}}
+.hrt-total{margin-left:10px;font:500 12px var(--sans);color:var(--ink-mute);font-feature-settings:"tnum"}
+table.roster--tenure,table.roster--tenure-watch{min-width:0;table-layout:fixed}
+table.roster--tenure thead th,table.roster--tenure tbody td,table.roster--tenure-watch thead th,table.roster--tenure-watch tbody td{padding:12px 10px;overflow:hidden;text-overflow:ellipsis}
+table.roster--tenure td.num,table.roster--tenure-watch td.num,table.roster--tenure th.num,table.roster--tenure-watch th.num{text-align:right}
+table.roster--tenure tbody tr[data-emp]{cursor:pointer}
+table.roster--tenure tbody tr[data-emp]:focus-visible{outline:2px solid var(--ink-3);outline-offset:-2px}
+table.roster--tenure th:nth-child(1),table.roster--tenure-watch th:nth-child(1){width:104px}
+table.roster--tenure-active th:nth-child(2){width:17%}
+table.roster--tenure-active th:nth-child(3){width:13%}
+table.roster--tenure-active th:nth-child(4){width:15%}
+table.roster--tenure-active th:nth-child(5){width:15%}
+table.roster--tenure-active th:nth-child(7){width:96px}
+table.roster--tenure-active th:nth-child(8){width:84px}
+table.roster--tenure-leavers th:nth-child(2){width:15%}
+table.roster--tenure-leavers th:nth-child(3){width:10%}
+table.roster--tenure-leavers th:nth-child(4){width:12%}
+table.roster--tenure-leavers th:nth-child(5){width:12%}
+table.roster--tenure-leavers th:nth-child(6),table.roster--tenure-leavers th:nth-child(7){width:96px}
+table.roster--tenure-leavers th:nth-child(8){width:15%}
+table.roster--tenure-leavers th:nth-child(9){width:84px}
+table.roster--w5 th:nth-child(2),table.roster--w6 th:nth-child(2){width:24%}
+table.roster--w5 th:nth-child(3),table.roster--w6 th:nth-child(3){width:16%}
+table.roster--w5 th:nth-child(4),table.roster--w6 th:nth-child(4){width:22%}
+table.roster--w5 th:nth-child(5),table.roster--w6 th:nth-child(5){width:120px}
+table.roster--w6 th:nth-child(6){width:130px}
+table.roster--w8 th:nth-child(2){width:15%}
+table.roster--w8 th:nth-child(3){width:84px}
+table.roster--w8 th:nth-child(4),table.roster--w8 th:nth-child(5){width:96px}
+table.roster--w8 th:nth-child(6){width:16%}
+table.roster--w8 th:nth-child(7){width:11%}
+table.roster--w8 th:nth-child(8){width:14%}
+@media (max-width:1000px){table.roster--tenure,table.roster--tenure-watch{min-width:900px}}

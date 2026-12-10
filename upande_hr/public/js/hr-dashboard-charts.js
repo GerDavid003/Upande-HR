@@ -87,7 +87,7 @@
 		if (opts.tableCaption) html += "<caption>" + esc(opts.tableCaption) + "</caption>";
 		html += "<thead><tr><th>Label</th><th>Value</th>" + (withPct ? "<th>%</th>" : "") + "</tr></thead><tbody>";
 		rows.forEach(function (r) {
-			html += "<tr><td>" + esc(r.label) + "</td><td>" + esc(opts.fmt(r.value)) + "</td>" +
+			html += "<tr><td>" + esc(r.label) + (r.note ? " (" + esc(r.note) + ")" : "") + "</td><td>" + esc(opts.fmt(r.value)) + "</td>" +
 				(withPct ? "<td>" + esc(r.pct === undefined || r.pct === null ? "" : pctStr(r.pct) + "%") + "</td>" : "") + "</tr>";
 		});
 		return html + "</tbody></table>";
@@ -213,7 +213,8 @@
 	function tipRow(r, fmt) {
 		var esc = HRDash.esc;
 		return "<strong>" + esc(r.label) + "</strong><br>" + esc(fmt(r.value)) +
-			(r.pct !== undefined && r.pct !== null ? " · " + esc(pctStr(r.pct)) + "%" : "");
+			(r.pct !== undefined && r.pct !== null ? " · " + esc(pctStr(r.pct)) + "%" : "") +
+			(r.note ? "<br>" + esc(r.note) : "");
 	}
 
 	function setSvg(svg, w, h) {
