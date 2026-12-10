@@ -8,7 +8,7 @@ from collections import defaultdict
 from statistics import median
 
 import frappe
-from frappe.utils import add_days, cint, getdate
+from frappe.utils import add_days, add_months, cint, getdate
 
 from upande_hr.api.hr_dashboard import check_hr_manager
 from upande_hr.api.hr_dashboard_attendance import PRESENT_STATUSES, _rate
@@ -57,6 +57,7 @@ def _context(from_date, to_date, company, farm, today, state_only=False):
 	active_all = [e for e in everyone if e["status"] == "Active"]
 	snapshot = [e for e in active_all if getdate(e["date_of_joining"]) <= today]
 	leavers = [e for e in everyone if e["status"] in LEAVER_STATUSES]
+	rec_start = records_start()
 	return {
 		"today": today,
 		"from": start,
@@ -69,8 +70,17 @@ def _context(from_date, to_date, company, farm, today, state_only=False):
 		"active_all": active_all,
 		"leavers": leavers,
 		"info": exit_info(leavers),
-		"start": records_start(),
+		"start": rec_start,
+		"coverage": None if state_only else _coverage(start, end, rec_start),
 	}
+
+
+def _coverage(start, end, rec_start):
+	"""How much of the period the records cover: exits are dated only from records start.
+	"none" = wholly before it (exits unknown, not zero), "partial" = it starts inside, else "full"."""
+	if rec_start is None or end < rec_start:
+		return "none"
+	return "partial" if start < rec_start else "full"
 
 
 def _gender_key(e):
@@ -161,19 +171,25 @@ def _workforce(ctx):
 		p_joiners, p_flow = _flow(ctx, active_all, leavers, everyone, ctx["prev_from"], ctx["prev_to"])
 		opening = headcount_at(add_days(start, -1), active_all, leavers, info, rec_start)
 		closing = headcount_at(end, active_all, leavers, info, rec_start)
-		tiles["headcount"]["previous"] = opening
+		# the day before From precedes records start: undated leavers are counted as still
+		# employed there, so the comparison would be an artefact
+		tiles["headcount"]["previous"] = None if rec_start is None or add_days(start, -1) < rec_start else opening
+		unknown = ctx["coverage"] == "none"
 		# exits are not recorded before records start: a previous period reaching back
 		# there would read as 0 exits, so it has no comparable figure
 		before_records = rec_start is not None and ctx["prev_from"] < rec_start
 		tiles["joiners"] = {"value": joiners, "previous": p_joiners}
 		tiles["exits"] = {
-			"value": flow["exits"],
+			"value": None if unknown else flow["exits"],
 			"previous": None if before_records else p_flow["exits"],
-			"recorded": flow["recorded"],
-			"estimated": flow["estimated"],
+			"recorded": None if unknown else flow["recorded"],
+			"estimated": None if unknown else flow["estimated"],
 		}
-		tiles["turnover"] = {"value": flow["rate"], "previous": None if before_records else p_flow["rate"]}
-		bridge = {
+		tiles["turnover"] = {
+			"value": None if unknown else flow["rate"],
+			"previous": None if before_records else p_flow["rate"],
+		}
+		bridge = None if unknown else {
 			"start": opening,
 			"joiners": joiners,
 			"exits": flow["exits"],
@@ -189,7 +205,11 @@ def _workforce(ctx):
 			if day is not None and start <= day <= end:
 				exit_counts[_month_key(day)] += 1
 		flow_by_month = [
-			{"label": _month_label(m), "month": str(m), "joiners": joiner_counts[m], "exits": exit_counts[m]}
+			{
+				"label": _month_label(m), "month": str(m), "joiners": joiner_counts[m],
+				# a month wholly before records start has unknown exits, not none
+				"exits": None if rec_start is None or add_months(m, 1) <= rec_start else exit_counts[m],
+			}
 			for m in _months(start, end)
 		]
 
@@ -217,7 +237,8 @@ def _workforce(ctx):
 				ctx, by_farm["active"].get(farm, []), by_farm["leavers"].get(farm, []),
 				by_farm["everyone"].get(farm, []), start, end,
 			)
-			row["exits"], row["turnover"] = farm_flow["exits"], farm_flow["rate"]
+			if ctx["coverage"] != "none":
+				row["exits"], row["turnover"] = farm_flow["exits"], farm_flow["rate"]
 		scorecard_rows[farm] = row
 
 	return {
@@ -338,6 +359,8 @@ def _overview(ctx, company, farm):
 			"att_prev_from": str(add_days(att_to, 1 - 2 * ATTENDANCE_WINDOW_DAYS)),
 			"att_prev_to": str(add_days(att_to, -ATTENDANCE_WINDOW_DAYS)),
 			"today": str(today),
+			"records_start": str(ctx["start"]) if ctx["start"] else None,
+			"coverage": ctx["coverage"],
 		}
 
 	total_vac, credits = _vacancies(ctx, company, farm)

@@ -9,8 +9,7 @@
 	var LOAD_ERROR = "Could not load the overview. Please refresh and try again.";
 	var NO_FARM = "(No farm)";
 	var ADJUST_LABEL = "Left before records / undated";
-	var BRIDGE_SUB = "Headcount at the start of the period to today. " + ADJUST_LABEL +
-		": leavers with no leaving date and no activity since records began are counted in the start but never as dated exits.";
+	var ADJUST_NOTE = ADJUST_LABEL + ": leavers with no leaving date and no activity since records began are counted in the start but never as dated exits.";
 
 	// Tiles in spec order: [key, label, kind, arrow direction]. dir: "bad_up" = up is red, "good_up" = up is green.
 	var TILES = [
@@ -171,8 +170,17 @@
 		return vs + ' <span class="hro-delta ' + arrowClass(t[3], d) + '">' + arrow + H.esc(d === 0 ? "no change" : signed(t[2], d)) + "</span>";
 	}
 
+	function partialNote(period) {
+		return "dated from " + H.formatDate(period.records_start) + "; earlier exits unknown";
+	}
+
 	function subText(t, tile, period) {
-		if (t[0] === "exits" && tile && !isNone(tile.value)) return num(tile.recorded) + " recorded · " + num(tile.estimated) + " estimated";
+		var cover = period && period.coverage;
+		if ((t[0] === "exits" || t[0] === "turnover") && tile && cover === "none") return "before records began (" + H.formatDate(period.records_start) + ")";
+		if (t[0] === "exits" && tile && !isNone(tile.value)) {
+			return num(tile.recorded) + " recorded · " + num(tile.estimated) + " estimated" + (cover === "partial" ? " · " + partialNote(period) : "");
+		}
+		if (t[0] === "turnover" && tile && cover === "partial") return partialNote(period);
 		if (t[0] === "attendance_rate" && tile && period) {
 			var to = H.formatDate(period.att_to);
 			return isNone(tile.value) ? "no marked attendance in the 30 days to " + to : "of marked attendance, 30 days to " + to;
@@ -281,8 +289,13 @@
 			];
 			if (Number(b.adjustment)) steps.push({ label: ADJUST_LABEL, value: b.adjustment, kind: "adjust" });
 			steps.push({ label: "End", value: b.end, kind: "total" });
-			chartSub("bridge", period + ". " + BRIDGE_SUB);
+			var sub = "Headcount on " + H.formatDate(p.prev_to) + " (day before From) to " + H.formatDate(p.to) + " (To). ";
+			if (p.coverage === "partial") sub += "Dated from " + H.formatDate(p.records_start) + "; earlier exits unknown. ";
+			chartSub("bridge", sub + ADJUST_NOTE);
 			C.waterfall(chartEl("bridge"), steps, { valueFormat: num, emptyText: "No headcount in this period", tableCaption: "Headcount bridge" });
+		} else if (flowOn && p.coverage === "none") {
+			chartSub("bridge", period);
+			C.waterfall(chartEl("bridge"), [], { emptyText: "Before records began (" + H.formatDate(p.records_start) + ")", tableCaption: "Headcount bridge" });
 		} else clearPanel("bridge");
 
 		// joiners and leavers per month

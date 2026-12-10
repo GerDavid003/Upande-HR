@@ -85,7 +85,11 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 		bridge = _workforce(ctx)["bridge"]
 		self.assertEqual(bridge["start"] + bridge["joiners"] - bridge["exits"] + bridge["adjustment"], bridge["end"])
 		self.assertEqual(bridge["start"], headcount_at(add_days(ctx["from"], -1), ctx["active_all"], ctx["leavers"], ctx["info"], ctx["start"]))
-		self.assertEqual(_workforce(ctx)["tiles"]["headcount"]["previous"], bridge["start"])
+		previous = _workforce(ctx)["tiles"]["headcount"]["previous"]
+		if add_days(ctx["from"], -1) >= ctx["start"]:
+			self.assertEqual(previous, bridge["start"])
+		else:
+			self.assertIsNone(previous)
 		self.assertEqual(
 			bridge["end"],
 			headcount_at(ctx["to"], ctx["active_all"], ctx["leavers"], ctx["info"], ctx["start"]),
@@ -95,7 +99,7 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 		wf = workforce()
 		self.assertEqual(len(wf["flow_by_month"]), len(list(_months(getdate(FROM), getdate(TO)))))
 		self.assertEqual(sum(m["joiners"] for m in wf["flow_by_month"]), wf["tiles"]["joiners"]["value"])
-		self.assertEqual(sum(m["exits"] for m in wf["flow_by_month"]), wf["tiles"]["exits"]["value"])
+		self.assertEqual(sum(m["exits"] or 0 for m in wf["flow_by_month"]), wf["tiles"]["exits"]["value"])
 
 	def test_previous_period_same_length(self):
 		ctx = _context("2026-03-01", "2026-05-31", None, None, TODAY)
@@ -145,7 +149,7 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 		ctx = {
 			"today": TODAY, "from": getdate(FROM), "to": TODAY, "prev_from": add_days(getdate(FROM), -365),
 			"prev_to": add_days(getdate(FROM), -1), "state_only": False, "everyone": people,
-			"snapshot": people, "active_all": people, "leavers": [], "info": {}, "start": None,
+			"snapshot": people, "active_all": people, "leavers": [], "info": {}, "start": None, "coverage": "full",
 		}
 		wf = _workforce(ctx)
 		rows = wf["distribution"]["designation"]
@@ -337,8 +341,8 @@ class IntegrationTestOverviewEndpoints(IntegrationTestCase):
 
 	def test_attendance_uses_index(self):
 		plan = frappe.db.sql("EXPLAIN " + ATTENDANCE_SQL, {"from": add_days(TODAY, -29), "to": TODAY}, as_dict=True)
-		self.assertNotEqual(plan[0]["type"], "ALL", plan)
-		print("\nEXPLAIN attendance:", plan)
+		self.assertEqual(plan[0]["type"], "range", plan)
+		self.assertEqual(plan[0]["key"], "attendance_date", plan)
 
 	def test_speed(self):
 		if available_mb() < 1024:
@@ -370,7 +374,7 @@ class IntegrationTestOverviewFixes(IntegrationTestCase):
 		start = _context(FROM, TO, None, None, TODAY)["start"]
 		if start is None:
 			self.skipTest("no records start")
-		from_date = add_days(start, 400)
+		from_date = add_days(start, 30)
 		to_date = add_days(from_date, 29)
 		if to_date > TODAY:
 			self.skipTest("records start is too recent for a period whose previous period follows it")
@@ -402,3 +406,53 @@ class IntegrationTestOverviewFixes(IntegrationTestCase):
 		):
 			tile = mod._overview(ctx, None, "F1")["tiles"]["open_vacancies"]
 		self.assertEqual(tile, {"value": 3, "attributable": 3})
+
+	def _records_start(self):
+		start = _context(FROM, TO, None, None, TODAY)["start"]
+		if start is None:
+			self.skipTest("no records start")
+		return start
+
+	def test_period_before_records_is_unknown(self):
+		start = self._records_start()
+		to_date = add_days(start, -1)
+		data = get_overview(str(add_days(to_date, -89)), str(to_date))
+		self.assertEqual(data["period"]["coverage"], "none")
+		self.assertEqual(data["period"]["records_start"], str(start))
+		tiles = data["tiles"]
+		for key in ("exits", "turnover"):
+			self.assertIsNone(tiles[key]["value"], key)
+		self.assertIsNone(tiles["exits"]["recorded"])
+		self.assertIsNone(tiles["exits"]["estimated"])
+		self.assertIsNotNone(tiles["joiners"]["value"])
+		for row in data["scorecard"]["rows"] + [data["scorecard"]["total"]]:
+			self.assertIsNone(row["exits"], row["farm"])
+			self.assertIsNone(row["turnover"], row["farm"])
+		self.assertIsNone(data["charts"]["bridge"])
+		for month in data["charts"]["flow_by_month"]:
+			self.assertIsNone(month["exits"], month["label"])
+
+	def test_period_partly_before_records_keeps_numbers(self):
+		start = self._records_start()
+		from_date, to_date = add_days(start, -60), add_days(start, 29)
+		if to_date > TODAY:
+			self.skipTest("records start is too recent")
+		data = get_overview(str(from_date), str(to_date))
+		self.assertEqual(data["period"]["coverage"], "partial")
+		cards = get_tenure_summary(str(from_date), str(to_date))["cards"]
+		self.assertEqual(data["tiles"]["exits"]["value"], cards["exits"])
+		self.assertEqual(data["tiles"]["exits"]["recorded"], cards["exits_recorded"])
+		self.assertEqual(data["tiles"]["exits"]["estimated"], cards["exits_estimated"])
+		self.assertEqual(data["tiles"]["turnover"]["value"], cards["turnover_rate"])
+		self.assertIsNotNone(data["charts"]["bridge"])
+		self.assertIsNone(data["tiles"]["headcount"]["previous"])
+
+	def test_full_coverage(self):
+		start = self._records_start()
+		from_date = add_days(start, 30)
+		to_date = add_days(from_date, 29)
+		if to_date > TODAY:
+			self.skipTest("records start is too recent")
+		data = get_overview(str(from_date), str(to_date))
+		self.assertEqual(data["period"]["coverage"], "full")
+		self.assertIsNotNone(data["tiles"]["headcount"]["previous"])
