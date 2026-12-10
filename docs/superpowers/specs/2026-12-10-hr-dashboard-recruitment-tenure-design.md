@@ -81,7 +81,7 @@ Snapshot measures (tenure, age, anniversaries, contracts, retirements) are alway
 
 ### Definitions
 
-- **Active population:** `status = 'Active'`, matching the filters.
+- **Active population:** `status = 'Active'` and `date_of_joining ≤ today`, matching the filters. My call: someone who hasn't started yet has no tenure. They still count as a joiner when their start date falls in the period.
 - **Tenure:** today − `date_of_joining`, in years (days ÷ 365.25).
 - **Leaver:** `status IN ('Left', 'Inactive')`, matching the filters.
 - **Exit date and its basis**, first match wins:
