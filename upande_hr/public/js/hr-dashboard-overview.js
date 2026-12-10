@@ -38,13 +38,13 @@
 	];
 	var PANELS = [
 		["bridge", "Headcount bridge", "Open Tenure →", "#tenure"],
-		["flow", "Joiners and leavers per month", "Open Tenure →", "#tenure"],
+		["flow", "Joiners and exits per month", "Open Tenure →", "#tenure"],
 		["attendance", "Attendance rate by farm", "Open Attendance →", "#attendance"],
 		["leave", "Leave days per employee, by farm", "Open Leave →", "#leave"],
 		["funnel", "Recruitment funnel", "Open Recruitment →", "#recruitment"],
 		["bands", "Tenure bands", "Open Tenure →", "#tenure"],
 	];
-	var DISTRIBUTION = [["farm", "By farm"], ["department", "By department"], ["designation", "By designation"]];
+	var DISTRIBUTION = [["farm", "By farm"], ["designation", "By designation"], ["department", "By department"]];
 
 	var els = {};
 	var state = { farm: "", mode: "count", data: null, requestId: 0, optionsRequestId: 0, optionsFailed: false, loadFailed: false, farms: [] };
@@ -71,7 +71,7 @@
 
 	function signed(kind, d) {
 		var abs = Math.abs(d);
-		var body = kind === "pct" ? num(Math.round(abs * 10) / 10) + " pts" : num(abs);
+		var body = kind === "pct" ? num(Math.round(abs * 10) / 10) + " pts" : kind === "years" ? num(Math.round(abs * 10) / 10) + " y" : num(abs);
 		return (d > 0 ? "+" : d < 0 ? MINUS : "") + body;
 	}
 
@@ -160,33 +160,36 @@
 	}
 
 	// The compare line: "vs N" and a signed change with an arrow. Returns HTML.
-	function compareHtml(t, tile) {
-		if (!tile || !("previous" in tile)) return "";
-		if (isNone(tile.previous)) return '<span class="hro-vs">' + (isNone(tile.value) ? "" : "no earlier records") + "</span>";
+	function compareHtml(t, tile, period) {
+		// no period (invalid dates) or no current value: there is nothing to compare
+		if (!period || !tile || !("previous" in tile) || isNone(tile.value)) return "";
+		if (isNone(tile.previous)) return '<span class="hro-vs">no earlier records</span>';
 		var vs = '<span class="hro-vs">vs ' + H.esc(fmt(t[2], tile.previous)) + "</span>";
-		if (isNone(tile.value)) return vs;
 		var d = Number(tile.value) - Number(tile.previous);
 		if (t[2] === "pct") d = Math.round(d * 10) / 10;
 		var arrow = d > 0 ? "▲ " : d < 0 ? "▼ " : "";
 		return vs + ' <span class="hro-delta ' + arrowClass(t[3], d) + '">' + arrow + H.esc(d === 0 ? "no change" : signed(t[2], d)) + "</span>";
 	}
 
-	function subText(t, tile) {
+	function subText(t, tile, period) {
 		if (t[0] === "exits" && tile && !isNone(tile.value)) return num(tile.recorded) + " recorded · " + num(tile.estimated) + " estimated";
-		if (t[0] === "attendance_rate" && tile && isNone(tile.value)) return "no marked attendance in the last 30 days";
-		if (t[0] === "attendance_rate") return "of marked attendance, last 30 days";
-		if (t[0] === "open_vacancies" && state.farm) return "attributable to this farm";
+		if (t[0] === "attendance_rate" && tile && period) {
+			var to = H.formatDate(period.att_to);
+			return isNone(tile.value) ? "no marked attendance in the 30 days to " + to : "of marked attendance, 30 days to " + to;
+		}
+		if (t[0] === "open_vacancies" && state.farm && tile) return tile.attributable ? "attributable to this farm" : "none attributable to this farm";
 		if (t[0] === "headcount") return "active today";
 		return "";
 	}
 
-	function renderTiles(tiles) {
+	function renderTiles(tiles, period) {
 		TILES.forEach(function (t) {
 			var tile = tiles[t[0]];
 			var value = tile ? tile.value : null;
+			if (t[0] === "open_vacancies" && state.farm && tile && !tile.attributable) value = null;
 			$("hro-val-" + t[0]).textContent = fmt(t[2], value);
-			$("hro-sub-" + t[0]).textContent = tile ? subText(t, tile) : "";
-			$("hro-cmp-" + t[0]).innerHTML = compareHtml(t, tile);
+			$("hro-sub-" + t[0]).textContent = tile ? subText(t, tile, period) : "";
+			$("hro-cmp-" + t[0]).innerHTML = compareHtml(t, tile, period);
 		});
 	}
 
@@ -197,7 +200,7 @@
 		if (!col[3] || isNone(value) || !range || range.max === range.min) return "";
 		var t = (Number(value) - range.min) / (range.max - range.min);
 		if (col[3] === "low") t = 1 - t;
-		return ' style="background:rgba(34,136,131,' + (0.06 + 0.34 * t).toFixed(3) + ')"';
+		return ' style="background:color-mix(in srgb,var(--signal) ' + Math.round(6 + 34 * t) + '%,transparent)"';
 	}
 
 	function renderScorecard(sc) {
@@ -284,9 +287,9 @@
 
 		// joiners and leavers per month
 		if (flowOn && ch.flow_by_month) {
-			chartSub("flow", "People who joined and who left each month, " + period);
+			chartSub("flow", "People who joined and who left (exits) each month, " + period);
 			C.mirror(chartEl("flow"), ch.flow_by_month.map(function (r) { return { label: r.label, up: r.joiners, down: r.exits }; }), {
-				upLabel: "Joiners", downLabel: "Leavers", valueFormat: num, emptyText: "No joiners or leavers in this period", tableCaption: "Joiners and leavers per month",
+				upLabel: "Joiners", downLabel: "Exits", valueFormat: num, emptyText: "No joiners or leavers in this period", tableCaption: "Joiners and exits per month",
 			});
 		} else clearPanel("flow");
 
@@ -301,7 +304,9 @@
 		// leave days per employee by farm
 		if (flowOn && ch.leave_by_farm) {
 			chartSub("leave", "Approved leave days per active employee, " + period);
-			C.hbar(chartEl("leave"), ch.leave_by_farm, { valueFormat: num, emptyText: "No approved leave in this period", tableCaption: "Leave days per employee, by farm" });
+			C.hbar(chartEl("leave"), ch.leave_by_farm.slice().sort(function (a, b) {
+				return (Number(b.headcount) > 0) - (Number(a.headcount) > 0) || (Number(b.value) || 0) - (Number(a.value) || 0);
+			}), { valueFormat: num, emptyText: "No approved leave in this period", tableCaption: "Leave days per employee, by farm" });
 		} else clearPanel("leave");
 
 		// funnel
@@ -342,7 +347,7 @@
 			.then(function (data) {
 				if (id !== state.requestId) return;
 				state.data = data || {};
-				renderTiles(state.data.tiles || {});
+				renderTiles(state.data.tiles || {}, state.data.period);
 				renderScorecard(state.data.scorecard);
 				renderCharts(state.data);
 				if (!state.optionsFailed) setSubtitle(DEFAULT_SUBTITLE, false);

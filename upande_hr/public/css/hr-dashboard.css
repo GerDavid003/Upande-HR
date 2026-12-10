@@ -350,7 +350,7 @@ table.roster--recruit th.num,table.roster--recruit td.num{padding-left:4px;paddi
 /* OVERVIEW */
 .hro-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;margin-bottom:18px}
 @media (min-width:700px){.hro-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (min-width:1100px){.hro-tiles{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (min-width:1100px){.hro-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .hro-tile{min-width:0}
 .hro-cmp{margin-top:4px;min-height:1.3em;font:400 12px var(--sans);color:var(--ink-mute);font-feature-settings:"tnum"}
 .hro-delta{font-weight:600}
@@ -378,4 +378,4 @@ table.roster--overview tr.hro-total-row td{font-weight:600;border-top:2px solid 
 @media (max-width:900px){.hro-charts{grid-template-columns:1fr}}
 .hro-panelhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-right:12px}
 .hro-open{font:500 12px var(--sans);white-space:nowrap}
-#hro-panel-dist-department,#hro-panel-bridge{grid-column:1/-1}
+#hro-panel-dist-department,#hro-panel-bridge,#hro-panel-bands{grid-column:1/-1}
