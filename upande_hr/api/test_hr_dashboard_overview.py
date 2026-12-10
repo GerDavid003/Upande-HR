@@ -7,8 +7,8 @@ from upande_hr.api.hr_dashboard_tenure import get_tenure_summary
 from upande_hr.api.leaver_engine import headcount_at
 
 HR = "teddy@upande.com"
-TODAY = getdate("2026-12-10")
-FROM, TO = "2025-12-11", "2026-12-10"
+TODAY = getdate()
+FROM, TO = str(add_days(TODAY, -364)), str(TODAY)
 
 
 def workforce(from_date=FROM, to_date=TO, company=None, farm=None, today=TODAY, state_only=False):
@@ -73,6 +73,8 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 		ctx = _context(FROM, TO, None, None, TODAY)
 		bridge = _workforce(ctx)["bridge"]
 		self.assertEqual(bridge["start"] + bridge["joiners"] - bridge["exits"] + bridge["adjustment"], bridge["end"])
+		self.assertEqual(bridge["start"], headcount_at(add_days(ctx["from"], -1), ctx["active_all"], ctx["leavers"], ctx["info"], ctx["start"]))
+		self.assertEqual(_workforce(ctx)["tiles"]["headcount"]["previous"], bridge["start"])
 		self.assertEqual(
 			bridge["end"],
 			headcount_at(ctx["to"], ctx["active_all"], ctx["leavers"], ctx["info"], ctx["start"]),
@@ -120,3 +122,27 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 	def test_invalid_period_raises(self):
 		with self.assertRaises(frappe.ValidationError):
 			_context("2026-05-01", "2026-04-01", None, None, TODAY)
+
+	def test_synthetic_other_designations_and_no_farm(self):
+		def emp(i, designation, farm, gender="Female"):
+			return {
+				"name": f"E{i}", "status": "Active", "gender": gender, "custom_farm": farm,
+				"department": None, "designation": designation, "date_of_joining": "2020-01-01",
+			}
+
+		people = [emp(i, f"D{i:02d}", "F1" if i % 2 else None, "Male" if i % 3 else None) for i in range(20)]
+		ctx = {
+			"today": TODAY, "from": getdate(FROM), "to": TODAY, "prev_from": add_days(getdate(FROM), -365),
+			"prev_to": add_days(getdate(FROM), -1), "state_only": False, "everyone": people,
+			"snapshot": people, "active_all": people, "leavers": [], "info": {}, "start": None,
+		}
+		wf = _workforce(ctx)
+		rows = wf["distribution"]["designation"]
+		self.assertEqual(len(rows), 16)
+		self.assertEqual(rows[-1]["label"], "Other (5 designations)")
+		self.assertEqual(rows[-1]["total"], 5)
+		self.assertEqual(sum(r["total"] for r in rows), 20)
+		for r in rows:
+			self.assertEqual(sum(s["value"] for s in r["segments"]), r["total"])
+		self.assertEqual(sorted(wf["scorecard_rows"]), ["(No farm)", "F1"])
+		self.assertEqual(wf["scorecard_rows"]["(No farm)"]["headcount"], 10)
