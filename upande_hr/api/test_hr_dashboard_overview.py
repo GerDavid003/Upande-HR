@@ -347,3 +347,58 @@ class IntegrationTestOverviewEndpoints(IntegrationTestCase):
 		start = time.perf_counter()
 		overview()
 		self.assertLess(time.perf_counter() - start, 1.0)
+
+
+class IntegrationTestOverviewFixes(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user(HR)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.response.clear()
+
+	def test_previous_exits_none_before_records(self):
+		ctx = _context(FROM, TO, None, None, TODAY)
+		if ctx["start"] is None or not ctx["prev_from"] < ctx["start"]:
+			self.skipTest("previous period is not before records start")
+		tiles = _workforce(ctx)["tiles"]
+		self.assertIsNone(tiles["exits"]["previous"])
+		self.assertIsNone(tiles["turnover"]["previous"])
+		self.assertIsNotNone(tiles["joiners"]["previous"])
+
+	def test_previous_exits_number_after_records(self):
+		start = _context(FROM, TO, None, None, TODAY)["start"]
+		if start is None:
+			self.skipTest("no records start")
+		from_date = add_days(start, 400)
+		to_date = add_days(from_date, 29)
+		if to_date > TODAY:
+			self.skipTest("records start is too recent for a period whose previous period follows it")
+		tiles = _workforce(_context(str(from_date), str(to_date), None, None, TODAY))["tiles"]
+		self.assertIsNotNone(tiles["exits"]["previous"])
+		self.assertIsNotNone(tiles["turnover"]["previous"])
+
+	def test_farm_vacancy_attributable_is_that_farm_only(self):
+		from unittest.mock import patch
+
+		import upande_hr.api.hr_dashboard_overview as mod
+
+		openings = {
+			"A": {"name": "A", "status": "Open", "vacancies": 3, "department": "D1"},
+			"B": {"name": "B", "status": "Open", "vacancies": 5, "department": "D2"},
+		}
+		people = [
+			{"name": "E1", "status": "Active", "department": "D1", "custom_farm": "F1"},
+			{"name": "E2", "status": "Active", "department": "D2", "custom_farm": "F2"},
+		]
+		with patch.object(mod, "_openings_in_scope", return_value=openings), patch.object(
+			mod, "_load", return_value=people
+		):
+			total, credits = mod._vacancies({"active_all": people}, None, "F1")
+		self.assertEqual((total, dict(credits)), (8, {"F1": 3, "F2": 5}))
+		ctx = _context(FROM, TO, None, None, TODAY)
+		with patch.object(mod, "_vacancies", return_value=(8, credits)), patch.object(
+			mod, "_recruitment_summary", return_value={"charts": {"funnel": []}}
+		):
+			tile = mod._overview(ctx, None, "F1")["tiles"]["open_vacancies"]
+		self.assertEqual(tile, {"value": 3, "attributable": 3})

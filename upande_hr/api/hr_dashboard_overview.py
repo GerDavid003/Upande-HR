@@ -162,14 +162,17 @@ def _workforce(ctx):
 		opening = headcount_at(add_days(start, -1), active_all, leavers, info, rec_start)
 		closing = headcount_at(end, active_all, leavers, info, rec_start)
 		tiles["headcount"]["previous"] = opening
+		# exits are not recorded before records start: a previous period reaching back
+		# there would read as 0 exits, so it has no comparable figure
+		before_records = rec_start is not None and ctx["prev_from"] < rec_start
 		tiles["joiners"] = {"value": joiners, "previous": p_joiners}
 		tiles["exits"] = {
 			"value": flow["exits"],
-			"previous": p_flow["exits"],
+			"previous": None if before_records else p_flow["exits"],
 			"recorded": flow["recorded"],
 			"estimated": flow["estimated"],
 		}
-		tiles["turnover"] = {"value": flow["rate"], "previous": p_flow["rate"]}
+		tiles["turnover"] = {"value": flow["rate"], "previous": None if before_records else p_flow["rate"]}
 		bridge = {
 			"start": opening,
 			"joiners": joiners,
@@ -341,7 +344,7 @@ def _overview(ctx, company, farm):
 	attributable = sum(credits.values())
 	tiles["open_vacancies"] = {
 		"value": (credits.get(farm) or None) if farm else total_vac,
-		"attributable": attributable,
+		"attributable": (credits.get(farm) or 0) if farm else attributable,
 	}
 
 	for name, row in rows.items():
