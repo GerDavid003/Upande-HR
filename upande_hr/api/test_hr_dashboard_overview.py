@@ -3,7 +3,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate
 
 from upande_hr.api.hr_dashboard_overview import _context, _workforce
-from upande_hr.api.hr_dashboard_tenure import get_tenure_summary
+from upande_hr.api.hr_dashboard_tenure import _months, get_tenure_summary
 from upande_hr.api.leaver_engine import headcount_at
 
 HR = "teddy@upande.com"
@@ -82,7 +82,7 @@ class IntegrationTestOverviewWorkforce(IntegrationTestCase):
 
 	def test_flow_by_month(self):
 		wf = workforce()
-		self.assertEqual(len(wf["flow_by_month"]), 13)
+		self.assertEqual(len(wf["flow_by_month"]), len(list(_months(getdate(FROM), getdate(TO)))))
 		self.assertEqual(sum(m["joiners"] for m in wf["flow_by_month"]), wf["tiles"]["joiners"]["value"])
 		self.assertEqual(sum(m["exits"] for m in wf["flow_by_month"]), wf["tiles"]["exits"]["value"])
 
