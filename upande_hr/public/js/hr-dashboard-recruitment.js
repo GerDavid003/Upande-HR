@@ -375,8 +375,8 @@
 		els.staffingBody.innerHTML = '<div class="empty-state">' + H.esc(message) + "</div>";
 	}
 
-	function tableHtml(heads, rows, rowFn, cls, widths) {
-		return '<table class="roster roster--watch roster--rec ' + cls + '"><colgroup>' + widths.map(function (w) {
+	function tableHtml(heads, rows, rowFn, widths) {
+		return '<table class="roster roster--watch roster--rec"><colgroup>' + widths.map(function (w) {
 			return "<col" + (w ? ' style="width:' + w + '"' : "") + ">";
 		}).join("") + "</colgroup><thead><tr>" + heads.map(function (h) {
 			return "<th" + (h[1] ? ' class="num"' : "") + (h[2] ? ' title="' + H.esc(h[2]) + '"' : "") + ">" + H.esc(h[0]) + "</th>";
@@ -394,7 +394,7 @@
 				return "<tr>" + linkCell("staffing-plan", r.plan) + textCell(r.company) + '<td title="' + H.esc(period) + '">' + H.esc(period) + "</td>" +
 					textCell(r.designation) + numCell(r.planned) + numCell(r.live_headcount) + numCell(r.gap) + numCell(r.open_vacancies) +
 					'<td class="num">' + money(r.estimated_cost) + "</td></tr>";
-			}, "roster--recruit-staffing", ["13%", "15%", "17%", "17%", "8%", "7%", "7%", "8%", "8%"]);
+			}, ["12%", "15%", "19%", "16%", "8%", "7%", "7%", "8%", "8%"]);
 	}
 
 	function loadStaffing() {
@@ -448,31 +448,31 @@
 			return tableHtml([["Opening"], ["Company"], ["Department"], ["Designation"], ["Vacancies", 1], ["Closed on"], ["Days overdue", 1]], rows, function (r) {
 				return "<tr>" + linkCell("job-opening", r.name, r.job_title) + textCell(r.company) + textCell(r.department) + textCell(r.designation) +
 					numCell(r.vacancies) + "<td>" + date(r.closes_on) + "</td>" + numCell(r.days_overdue) + "</tr>";
-			}, "roster--recruit-w", ["19%", "15%", "15%", "17%", "9%", "11%", "11%"]);
+			}, ["19%", "15%", "15%", "17%", "9%", "11%", "11%"]);
 		},
 		stale_interviews: function (rows) {
 			return tableHtml([["Interview"], ["Applicant"], ["Opening"], ["Status"], ["Scheduled"], ["Days late", 1]], rows, function (r) {
 				return "<tr>" + linkCell("interview", r.name) + linkCell("job-applicant", r.job_applicant, r.applicant_name) +
 					linkCell("job-opening", r.job_opening, r.opening_title) + textCell(r.status) + "<td>" + date(r.scheduled_on) + "</td>" + numCell(r.days_late) + "</tr>";
-			}, "roster--recruit-w", ["19%", "22%", "22%", "11%", "13%", "13%"]);
+			}, ["19%", "22%", "22%", "11%", "13%", "13%"]);
 		},
 		waiting_offers: function (rows) {
 			return tableHtml([["Offer"], ["Applicant"], ["Designation"], ["Company"], ["Offer date"], ["Days waiting", 1]], rows, function (r) {
 				return "<tr>" + linkCell("job-offer", r.name) + linkCell("job-applicant", r.job_applicant, r.applicant_name) + textCell(r.designation) +
 					textCell(r.company) + "<td>" + date(r.offer_date) + "</td>" + numCell(r.days_waiting) + "</tr>";
-			}, "roster--recruit-w", ["18%", "21%", "20%", "17%", "12%", "12%"]);
+			}, ["18%", "21%", "20%", "17%", "12%", "12%"]);
 		},
 		pending_onboarding: function (rows) {
 			return tableHtml([["Onboarding"], ["Employee"], ["Designation"], ["Department"], ["Joined"], ["Status"], ["Days waiting", 1]], rows, function (r) {
 				return "<tr>" + linkCell("employee-onboarding", r.name) + linkCell("employee", r.employee, r.employee_name) + textCell(r.designation) +
 					textCell(r.department) + "<td>" + date(r.date_of_joining) + "</td>" + textCell(r.boarding_status) + numCell(r.days_waiting) + "</tr>";
-			}, "roster--recruit-w", ["16%", "18%", "15%", "15%", "11%", "13%", "12%"]);
+			}, ["16%", "18%", "15%", "15%", "11%", "13%", "12%"]);
 		},
 		overdue_requisitions: function (rows) {
 			return tableHtml([["Requisition"], ["Designation"], ["Department"], ["Positions", 1], ["Requested by"], ["Expected by"], ["Days overdue", 1]], rows, function (r) {
 				return "<tr>" + linkCell("job-requisition", r.name) + textCell(r.designation) + textCell(r.department) + numCell(r.no_of_positions) +
 					textCell(r.requested_by_name) + "<td>" + date(r.expected_by) + "</td>" + numCell(r.days_overdue) + "</tr>";
-			}, "roster--recruit-w", ["17%", "17%", "15%", "9%", "17%", "12%", "13%"]);
+			}, ["17%", "17%", "15%", "9%", "17%", "12%", "13%"]);
 		},
 		rehire_pool: function (rows) {
 			return tableHtml([["Employee"], ["Name"], ["Designation"], ["Department"], ["Exit date"], ["Basis"], ["Tenure", 1], ["Open openings"]], rows, function (r) {
@@ -480,7 +480,7 @@
 				return "<tr>" + linkCell("employee", r.employee) + textCell(r.employee_name) + textCell(r.designation) + textCell(r.department) +
 					"<td>" + date(r.exit_date) + '</td><td title="' + H.esc(b) + '">' + H.esc(b) + '</td><td class="num">' + years(r.tenure_at_exit) + "</td>" +
 					"<td>" + openingLinks(r.openings) + "</td></tr>";
-			}, "roster--recruit-w", ["12%", "16%", "14%", "13%", "10%", "11%", "8%", "16%"]);
+			}, ["12%", "16%", "14%", "13%", "10%", "11%", "8%", "16%"]);
 		},
 	};
 

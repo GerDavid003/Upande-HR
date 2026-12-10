@@ -33,7 +33,7 @@
 	}
 
 	function pctStr(p) {
-		return String(Math.round(Number(p) * 100) / 100);
+		return Number(p).toFixed(1);
 	}
 
 	// Axis ticks from 0: step from {1,2,2.5,5} x 10^k, smallest with <= 5 intervals;
