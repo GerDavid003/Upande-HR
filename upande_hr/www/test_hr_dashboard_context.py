@@ -83,3 +83,11 @@ class IntegrationTestHRDashboardContext(IntegrationTestCase):
 		tenure = html.index("hr-dashboard-tenure.js?v={{ asset_version }}")
 		recruitment = html.index("hr-dashboard-recruitment.js?v={{ asset_version }}")
 		self.assertLess(tenure, recruitment)
+
+	def test_overview_asset_is_registered_and_loaded_after_recruitment(self):
+		self.assertIn(("js", "hr-dashboard-overview.js"), hr_dashboard.ASSET_FILES)
+		with open(os.path.join(os.path.dirname(hr_dashboard.__file__), "hr-dashboard.html")) as f:
+			html = f.read()
+		recruitment = html.index("hr-dashboard-recruitment.js?v={{ asset_version }}")
+		overview = html.index("hr-dashboard-overview.js?v={{ asset_version }}")
+		self.assertLess(recruitment, overview)

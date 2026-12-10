@@ -21,6 +21,7 @@ EMPLOYEE_FIELDS = [
 	"department",
 	"designation",
 	"employment_type",
+	"gender",
 	"status",
 	"date_of_joining",
 	"relieving_date",

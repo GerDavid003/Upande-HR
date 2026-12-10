@@ -164,6 +164,24 @@ td.is-negative{color:var(--danger);font-weight:600}
 .hrd-chart__table{overflow:auto;max-height:360px}
 .hrd-chart__table caption{text-align:left;font:600 12px var(--sans);color:var(--ink-mute);padding:6px 16px}
 
+.hrd-chart__legend{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 6px;font:400 12px var(--sans);color:var(--ink-3)}
+.hrd-chart__legend-item{display:inline-flex;align-items:center;gap:6px}
+.hrd-chart__swatch{width:10px;height:10px;border-radius:2px;display:inline-block}
+.hrd-chart__seg--female,.hrd-chart__seg--up{fill:var(--signal);fill-opacity:1;background:var(--signal)}
+.hrd-chart__seg--male,.hrd-chart__seg--down,.hrd-chart__seg--other{fill:var(--signal);fill-opacity:.4;background:color-mix(in srgb,var(--signal) 40%,var(--surface-2))}
+.hrd-chart__seg--not_recorded{fill:var(--ink-mute);fill-opacity:.35;background:color-mix(in srgb,var(--ink-mute) 35%,var(--surface-2))}
+.hrd-chart__seg{stroke:var(--surface-2);stroke-width:1}
+.hrd-chart__segval{pointer-events:none;font-weight:600}
+.hrd-chart__seg--female-text{fill:#fff}
+.hrd-chart__seg--male-text,.hrd-chart__seg--other-text,.hrd-chart__seg--not_recorded-text{fill:var(--ink)}
+.hrd-chart__wf--total{fill:var(--signal);fill-opacity:1}
+.hrd-chart__wf--up{fill:var(--signal);fill-opacity:.55}
+.hrd-chart__wf--down{fill:var(--signal);fill-opacity:.3;stroke:var(--signal);stroke-width:1}
+.hrd-chart__wf--adjust{stroke:var(--ink-mute);stroke-width:1}
+.hrd-chart__hatch-bg{fill:var(--surface-2)}
+.hrd-chart__hatch-line{stroke:var(--ink-mute);stroke-width:1.5}
+.hrd-chart__axis{stroke:var(--ink-mute);stroke-width:1}
+
 /* LEAVE */
 .lv-chips{display:inline-flex;gap:6px;flex-wrap:wrap}
 .lv-chip.is-active{background:var(--ink);color:#fafaf6}
@@ -328,3 +346,36 @@ table.roster--recruit th:nth-child(13){width:142px}
 table.roster--recruit th.num,table.roster--recruit td.num{padding-left:4px;padding-right:8px}
 @media (max-width:1000px){table.roster--rec{min-width:900px}}
 #hrr-panel-funnel,#hrr-panel-weekly,#hrr-panel-interviews,#hrr-panel-fill{grid-column:1/-1}
+
+/* OVERVIEW */
+.hro-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;margin-bottom:18px}
+@media (min-width:700px){.hro-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1100px){.hro-tiles{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.hro-tile{min-width:0}
+.hro-cmp{margin-top:4px;min-height:1.3em;font:400 12px var(--sans);color:var(--ink-mute);font-feature-settings:"tnum"}
+.hro-delta{font-weight:600}
+.hro-delta--flat{color:var(--ink-mute)}
+.hro-delta--good{color:var(--good)}
+.hro-delta--bad{color:var(--danger)}
+.hro-farmchip{display:inline-flex;align-items:center;gap:6px;font:500 12px var(--sans);padding:6px 6px 6px 14px;border-radius:999px;background:rgba(34,136,131,0.12);color:var(--ink)}
+.hro-farmchip[hidden]{display:none}
+.hro-farmchip button{all:unset;cursor:pointer;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;font-size:15px}
+.hro-farmchip button:hover{background:var(--ink);color:#fafaf6}
+.hro-farmchip button:focus-visible{outline:2px solid var(--ink-3);outline-offset:1px}
+table.roster--overview{min-width:0;table-layout:fixed}
+table.roster--overview thead th,table.roster--overview tbody td{padding:12px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.roster--overview thead th{font-size:10px;letter-spacing:.6px;white-space:normal;line-height:1.25}
+table.roster--overview td.num,table.roster--overview th.num{text-align:right}
+table.roster--overview th:nth-child(1){width:13%}
+table.roster--overview tbody tr[data-farm]{cursor:pointer}
+table.roster--overview tbody tr[data-farm]:hover td{box-shadow:inset 0 0 0 999px rgba(10,10,10,0.04)}
+table.roster--overview tbody tr[data-farm]:focus-visible{outline:2px solid var(--ink-3);outline-offset:-2px}
+table.roster--overview tr.hro-total-row td{font-weight:600;border-top:2px solid var(--hairline)}
+@media (max-width:1000px){table.roster--overview{min-width:900px}}
+.hro-disthead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:8px 4px 10px 8px}
+.hro-disthead .lv-panel__title,.hro-disthead .lv-panel__sub{margin-left:0}
+.hro-charts{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:900px){.hro-charts{grid-template-columns:1fr}}
+.hro-panelhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-right:12px}
+.hro-open{font:500 12px var(--sans);white-space:nowrap}
+#hro-panel-dist-department,#hro-panel-bridge,#hro-panel-bands{grid-column:1/-1}
