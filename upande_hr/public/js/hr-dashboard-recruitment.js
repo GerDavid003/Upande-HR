@@ -387,14 +387,14 @@
 		var rows = data.rows || [];
 		if (!rows.length) { clearStaffing("No staffing plan covers this period"); return; }
 		els.staffingBody.innerHTML = tableHtml(
-			[["Plan"], ["Company"], ["Plan period"], ["Designation"], ["Planned", 1], ["Live", 1, "Active employees today"], ["Gap", 1, "Planned minus live"], ["Open vacancies", 1], ["Est. cost", 1]],
+			[["Plan"], ["Company"], ["Plan period"], ["Designation"], ["Planned", 1], ["Live", 1, "Active employees today"], ["Gap", 1, "Planned minus live"], ["Open vac.", 1, "Open vacancies"], ["Est. cost", 1]],
 			rows,
 			function (r) {
 				var period = H.formatDate(r.from_date) + " to " + H.formatDate(r.to_date);
 				return "<tr>" + linkCell("staffing-plan", r.plan) + textCell(r.company) + '<td title="' + H.esc(period) + '">' + H.esc(period) + "</td>" +
 					textCell(r.designation) + numCell(r.planned) + numCell(r.live_headcount) + numCell(r.gap) + numCell(r.open_vacancies) +
 					'<td class="num">' + money(r.estimated_cost) + "</td></tr>";
-			}, ["12%", "15%", "19%", "16%", "8%", "7%", "7%", "8%", "8%"]);
+			}, ["190px", "14%", "210px", "15%", "80px", "70px", "70px", "80px", "11%"]);
 	}
 
 	function loadStaffing() {
@@ -448,31 +448,31 @@
 			return tableHtml([["Opening"], ["Company"], ["Department"], ["Designation"], ["Vacancies", 1], ["Closed on"], ["Days overdue", 1]], rows, function (r) {
 				return "<tr>" + linkCell("job-opening", r.name, r.job_title) + textCell(r.company) + textCell(r.department) + textCell(r.designation) +
 					numCell(r.vacancies) + "<td>" + date(r.closes_on) + "</td>" + numCell(r.days_overdue) + "</tr>";
-			}, ["19%", "15%", "15%", "17%", "9%", "11%", "11%"]);
+			}, ["19%", "14%", "14%", "16%", "90px", "108px", "110px"]);
 		},
 		stale_interviews: function (rows) {
 			return tableHtml([["Interview"], ["Applicant"], ["Opening"], ["Status"], ["Scheduled"], ["Days late", 1]], rows, function (r) {
 				return "<tr>" + linkCell("interview", r.name) + linkCell("job-applicant", r.job_applicant, r.applicant_name) +
 					linkCell("job-opening", r.job_opening, r.opening_title) + textCell(r.status) + "<td>" + date(r.scheduled_on) + "</td>" + numCell(r.days_late) + "</tr>";
-			}, ["19%", "22%", "22%", "11%", "13%", "13%"]);
+			}, ["190px", "22%", "22%", "11%", "108px", "100px"]);
 		},
 		waiting_offers: function (rows) {
 			return tableHtml([["Offer"], ["Applicant"], ["Designation"], ["Company"], ["Offer date"], ["Days waiting", 1]], rows, function (r) {
 				return "<tr>" + linkCell("job-offer", r.name) + linkCell("job-applicant", r.job_applicant, r.applicant_name) + textCell(r.designation) +
 					textCell(r.company) + "<td>" + date(r.offer_date) + "</td>" + numCell(r.days_waiting) + "</tr>";
-			}, ["18%", "21%", "20%", "17%", "12%", "12%"]);
+			}, ["190px", "21%", "18%", "15%", "108px", "110px"]);
 		},
 		pending_onboarding: function (rows) {
 			return tableHtml([["Onboarding"], ["Employee"], ["Designation"], ["Department"], ["Joined"], ["Status"], ["Days waiting", 1]], rows, function (r) {
 				return "<tr>" + linkCell("employee-onboarding", r.name) + linkCell("employee", r.employee, r.employee_name) + textCell(r.designation) +
 					textCell(r.department) + "<td>" + date(r.date_of_joining) + "</td>" + textCell(r.boarding_status) + numCell(r.days_waiting) + "</tr>";
-			}, ["16%", "18%", "15%", "15%", "11%", "13%", "12%"]);
+			}, ["200px", "18%", "14%", "12%", "108px", "12%", "100px"]);
 		},
 		overdue_requisitions: function (rows) {
 			return tableHtml([["Requisition"], ["Designation"], ["Department"], ["Positions", 1], ["Requested by"], ["Expected by"], ["Days overdue", 1]], rows, function (r) {
 				return "<tr>" + linkCell("job-requisition", r.name) + textCell(r.designation) + textCell(r.department) + numCell(r.no_of_positions) +
 					textCell(r.requested_by_name) + "<td>" + date(r.expected_by) + "</td>" + numCell(r.days_overdue) + "</tr>";
-			}, ["17%", "17%", "15%", "9%", "17%", "12%", "13%"]);
+			}, ["190px", "15%", "13%", "90px", "15%", "108px", "110px"]);
 		},
 		rehire_pool: function (rows) {
 			return tableHtml([["Employee"], ["Name"], ["Designation"], ["Department"], ["Exit date"], ["Basis"], ["Tenure", 1], ["Open openings"]], rows, function (r) {
