@@ -63,7 +63,7 @@ class IntegrationTestLeaveDays(IntegrationTestCase):
 				self.assertGreater(value, 0)
 
 	def test_skips_holidays_when_not_included(self):
-		from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
+		from upande_hr.utils.holiday_compat import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
 
 		no_holiday_types = {
 			t.name for t in frappe.get_all("Leave Type", filters={"include_holiday": 0}, fields=["name"])

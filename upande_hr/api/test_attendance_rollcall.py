@@ -167,7 +167,7 @@ class IntegrationTestAttendanceRollcall(IntegrationTestCase):
 			frappe.db.rollback(save_point="t")
 
 	def test_public_holiday_bucket(self):
-		from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees
+		from upande_hr.utils.holiday_compat import get_holiday_list_ranges_for_employees
 
 		pick, holiday_list = None, None
 		for e in self.emps:

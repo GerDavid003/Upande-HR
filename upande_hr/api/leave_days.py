@@ -4,7 +4,7 @@ from collections import defaultdict
 
 import frappe
 from frappe.utils import add_days, date_diff, flt, getdate
-from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
+from upande_hr.utils.holiday_compat import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
 
 from upande_hr.api.leave_balance_engine import days_in_range
 
