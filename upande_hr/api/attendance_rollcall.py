@@ -10,7 +10,7 @@ from datetime import timedelta
 
 import frappe
 from frappe.utils import date_diff, getdate
-from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
+from upande_hr.utils.holiday_compat import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
 
 from upande_hr.api.hr_dashboard_employees import effective_shifts
 
