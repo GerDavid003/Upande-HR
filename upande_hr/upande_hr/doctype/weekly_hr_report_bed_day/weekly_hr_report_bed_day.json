@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "date",
+  "day",
+  "target_beds",
+  "expected_override",
+  "non_working",
+  "expected_beds",
+  "actual_beds",
+  "deficit",
+  "reason",
+  "system_reason"
+ ],
+ "fields": [
+  {
+   "columns": 1,
+   "fieldname": "date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "day",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Day",
+   "read_only": 1
+  },
+  {
+   "description": "Daily Bed Target from the settings used.",
+   "fieldname": "target_beds",
+   "fieldtype": "Int",
+   "label": "Target Beds",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "description": "Manual. Leave 0 to use the Daily Bed Target.",
+   "fieldname": "expected_override",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Expected (override)"
+  },
+  {
+   "columns": 1,
+   "description": "Manual. Tick for a day with no bed making planned: expected becomes 0.",
+   "fieldname": "non_working",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "No Bed Making"
+  },
+  {
+   "columns": 1,
+   "fieldname": "expected_beds",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Expected Beds",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "actual_beds",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Actual Beds",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "deficit",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Deficit",
+   "read_only": 1
+  },
+  {
+   "columns": 3,
+   "description": "Manual. Pre-filled from the Actuals' short reason when that is set and this is empty.",
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Reason for Shortfall"
+  },
+  {
+   "fieldname": "system_reason",
+   "fieldtype": "Small Text",
+   "label": "Short Reason on Actuals",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Weekly HR Report Bed Day",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

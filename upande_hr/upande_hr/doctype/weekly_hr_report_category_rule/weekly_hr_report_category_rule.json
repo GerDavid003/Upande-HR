@@ -1,0 +1,52 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "match_field",
+  "match_value",
+  "category"
+ ],
+ "fields": [
+  {
+   "description": "Any matches every employee: use it last, as the catch-all.",
+   "fieldname": "match_field",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Match On",
+   "options": "Designation\nEmployment Type\nGrade\nAny",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.match_field!='Any'",
+   "description": "Compared case-insensitively. Ignored for Any.",
+   "fieldname": "match_value",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Value"
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Category",
+   "options": "Management\nCasual\nOther",
+   "reqd": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Weekly HR Report Category Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

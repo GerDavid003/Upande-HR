@@ -1,0 +1,55 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "party",
+  "male",
+  "female",
+  "total"
+ ],
+ "fields": [
+  {
+   "description": "e.g. Mutara operators, Social House (ext.)",
+   "fieldname": "party",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Outsourced Group",
+   "reqd": 1
+  },
+  {
+   "fieldname": "male",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Male"
+  },
+  {
+   "fieldname": "female",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Female"
+  },
+  {
+   "fieldname": "total",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Total",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Weekly HR Report Outsourced",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

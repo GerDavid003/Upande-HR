@@ -21,6 +21,10 @@ def after_install():
 
 	seed_settings()
 
+	from upande_hr.weekly_hr_report.setup import seed_settings as seed_weekly_hr_report_settings
+
+	seed_weekly_hr_report_settings()
+
 
 def set_comp_off_leave_type():
 	"""Conditional default for Extra Shift Compensation Settings.leave_type: stored only if a

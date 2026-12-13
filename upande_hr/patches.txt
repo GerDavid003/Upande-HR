@@ -10,3 +10,4 @@ upande_hr.patches.v1_1.normalize_probation_end_date
 upande_hr.patches.v1_1.probation_days_to_months
 upande_hr.patches.v1_0.seed_absence_deduction_settings
 upande_hr.patches.v1_0.seed_mod_roster
+upande_hr.patches.v1_2.seed_weekly_hr_report_settings

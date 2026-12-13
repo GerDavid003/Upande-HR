@@ -1,0 +1,166 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00",
+ "description": "How the Weekly HR Report categorises staff and values bed making and labour cost.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "sec_categories",
+  "category_map",
+  "excluded_employees",
+  "sec_bed_making",
+  "bed_making_task",
+  "daily_bed_target",
+  "column_break_1",
+  "bed_length_m",
+  "target_cost_per_metre",
+  "sec_labour_cost",
+  "default_daily_wage",
+  "default_ot_rate",
+  "column_break_2",
+  "weekly_casual_wage_budget",
+  "weekly_ot_budget",
+  "weekly_canteen_budget",
+  "sec_movement",
+  "cumulative_exits_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "sec_categories",
+   "fieldtype": "Section Break",
+   "label": "Categories"
+  },
+  {
+   "description": "Matched in order; the first rule that fits decides the category. An employee no rule fits is counted as Other and listed in the report so HR can fix them.",
+   "fieldname": "category_map",
+   "fieldtype": "Table",
+   "label": "Category Rules",
+   "options": "Weekly HR Report Category Rule"
+  },
+  {
+   "description": "Left out of every figure: establishment, attendance, movement, deployment and the casual rest-day line.",
+   "fieldname": "excluded_employees",
+   "fieldtype": "Table",
+   "label": "Exclude from Report",
+   "options": "Weekly HR Report Excluded Employee"
+  },
+  {
+   "fieldname": "sec_bed_making",
+   "fieldtype": "Section Break",
+   "label": "Bed Making"
+  },
+  {
+   "description": "Work Management Actuals for this Task are the beds made. The planner cannot give a target (it plans one bed per worker assigned), so the target is the Daily Bed Target below.",
+   "fieldname": "bed_making_task",
+   "fieldtype": "Link",
+   "label": "Bed-making Task",
+   "options": "Task"
+  },
+  {
+   "default": "36",
+   "description": "Expected beds per bed-making day (Mon–Sat), unless overridden on the report.",
+   "fieldname": "daily_bed_target",
+   "fieldtype": "Int",
+   "label": "Daily Bed Target"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "41.5",
+   "fieldname": "bed_length_m",
+   "fieldtype": "Float",
+   "label": "Bed Length (m)"
+  },
+  {
+   "default": "9.64",
+   "fieldname": "target_cost_per_metre",
+   "fieldtype": "Currency",
+   "label": "Target Cost per Metre"
+  },
+  {
+   "fieldname": "sec_labour_cost",
+   "fieldtype": "Section Break",
+   "label": "Labour Cost"
+  },
+  {
+   "default": "400",
+   "description": "Paid rest day: used for a casual whose Employee record has no Daily Wage.",
+   "fieldname": "default_daily_wage",
+   "fieldtype": "Currency",
+   "label": "Default Daily Wage"
+  },
+  {
+   "default": "75",
+   "description": "Used only when the Overtime Type has no hourly rate.",
+   "fieldname": "default_ot_rate",
+   "fieldtype": "Currency",
+   "label": "Default OT Rate per Hour"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "weekly_casual_wage_budget",
+   "fieldtype": "Currency",
+   "label": "Weekly Casual Wage Budget"
+  },
+  {
+   "fieldname": "weekly_ot_budget",
+   "fieldtype": "Currency",
+   "label": "Weekly OT Budget"
+  },
+  {
+   "fieldname": "weekly_canteen_budget",
+   "fieldtype": "Currency",
+   "label": "Weekly Canteen Budget"
+  },
+  {
+   "fieldname": "sec_movement",
+   "fieldtype": "Section Break",
+   "label": "Movement"
+  },
+  {
+   "description": "Start of operations. Cumulative exits count from this date to the report's week end.",
+   "fieldname": "cumulative_exits_from",
+   "fieldtype": "Date",
+   "label": "Cumulative Exits From"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Weekly HR Report Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
