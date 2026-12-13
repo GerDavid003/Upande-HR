@@ -13,8 +13,12 @@ from hrms.tests.utils import HRMSTestSuite
 from upande_hr.upande_hr.doctype.extra_shift_compensation.extra_shift_compensation import (
 	DOUBLE_SHIFT,
 	LEAVE_DAY,
+	MOD_OFF,
+	MOD_OFF_LEAVE_TYPE,
+	MOD_OFF_VALID_UNTIL,
 	OFF_DAY,
 )
+from upande_hr.patches.v1_0.create_mod_off_leave_type import execute as create_mod_off_leave_type
 
 LEAVE_TYPE = "_Test Upande Comp Off"
 HOLIDAY_LIST = "_Test Upande ESC Holidays"
@@ -639,3 +643,262 @@ class TestExtraShiftCompensation(HRMSTestSuite):
 			)
 		)
 		self.assertEqual(total, 0.0)
+
+
+def make_extra_holiday_list(name, holidays):
+	"""holidays: [(date, weekly_off, description)]"""
+	if frappe.db.exists("Holiday List", name):
+		frappe.db.delete("Holiday", {"parent": name})
+		frappe.db.delete("Holiday List", name)
+	frappe.get_doc(
+		{
+			"doctype": "Holiday List",
+			"holiday_list_name": name,
+			"from_date": add_months(today(), -6),
+			"to_date": add_months(today(), 6),
+			"holidays": [
+				{"holiday_date": d, "weekly_off": w, "description": desc} for d, w, desc in holidays
+			],
+		}
+	).insert()
+	return name
+
+
+class TestMODOff(HRMSTestSuite):
+	"""MOD Off rows. Same fixtures as TestExtraShiftCompensation: self.weekly_off is a
+	weekly off, self.public_holiday a public holiday, on the employee's assigned list.
+	Borrows its setUp and helpers rather than subclassing, so its tests don't run twice."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		create_leave_period(add_months(today(), -6), add_months(today(), 6), "_Test Company")
+		create_mod_off_leave_type()
+
+	def setUp(self):
+		TestExtraShiftCompensation.setUp(self)
+		self.set_flags(hod=1, mod=0)
+
+	def tearDown(self):
+		frappe.db.rollback()
+
+	make_request = TestExtraShiftCompensation.make_request
+	get_allocation = TestExtraShiftCompensation.get_allocation
+
+	def set_flags(self, hod, mod):
+		frappe.db.set_value(
+			"Employee", self.employee.name, {"custom_is_hod": hod, "custom_is_mod": mod}
+		)
+
+	def add_weekly_off(self, date):
+		frappe.get_doc(
+			{
+				"doctype": "Holiday",
+				"parent": self.holiday_list,
+				"parenttype": "Holiday List",
+				"parentfield": "holidays",
+				"holiday_date": date,
+				"weekly_off": 1,
+				"description": "Weekly Off",
+			}
+		).insert(ignore_permissions=True)
+
+	def checkin(self, date, times=("08:00:00", "17:00:00")):
+		for t in times:
+			frappe.get_doc(
+				{
+					"doctype": "Employee Checkin",
+					"employee": self.employee.name,
+					"time": f"{date} {t}",
+					"log_type": "IN",
+				}
+			).insert(ignore_permissions=True)
+
+	def mod_off_allocation(self):
+		return frappe.get_all(
+			"Leave Allocation",
+			filters={"employee": self.employee.name, "leave_type": MOD_OFF_LEAVE_TYPE, "docstatus": 1},
+			fields=["name", "from_date", "to_date", "new_leaves_allocated", "total_leaves_allocated", "description"],
+		)
+
+	def ledger_total(self, allocation):
+		return sum(
+			flt(e.leaves)
+			for e in frappe.get_all(
+				"Leave Ledger Entry",
+				filters={"transaction_type": "Leave Allocation", "transaction_name": allocation, "docstatus": 1},
+				fields=["leaves"],
+			)
+		)
+
+	# ------------------------------------------------------------------ leave type
+
+	def test_patch_creates_leave_type_like_compensatory_off_and_is_idempotent(self):
+		create_mod_off_leave_type()
+		lt = frappe.get_doc("Leave Type", MOD_OFF_LEAVE_TYPE)
+		self.assertEqual(
+			(lt.is_compensatory, lt.is_lwp, lt.include_holiday, lt.allow_negative, lt.allow_encashment, lt.is_carry_forward),
+			(1, 0, 0, 0, 0, 0),
+		)
+
+	# ------------------------------------------------------------------ validation
+
+	def test_hod_on_weekly_off_with_checkins_passes_and_is_noted(self):
+		self.checkin(self.weekly_off)
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}])
+		note = doc.entries[0].verification_note
+		self.assertIn("MOD Off:", note)
+		self.assertIn(f"weekly off on {self.holiday_list}", note)
+		self.assertIn("2 check-in(s) found", note)
+
+	def test_attendance_counts_as_evidence(self):
+		frappe.get_doc(
+			{
+				"doctype": "Attendance",
+				"employee": self.employee.name,
+				"attendance_date": self.weekly_off,
+				"status": "Half Day",
+				"company": "_Test Company",
+			}
+		).insert().submit()
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}])
+		self.assertIn("Attendance Half Day", doc.entries[0].verification_note)
+
+	def test_no_evidence_saves_with_a_note_for_the_approver(self):
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}])
+		self.assertIn("no Attendance or check-ins found", doc.entries[0].verification_note)
+
+	def test_ordinary_working_day_is_rejected(self):
+		doc = self.make_request([{"work_date": add_days(today(), -2), "reason": MOD_OFF}], do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "is not a weekly off", doc.insert)
+
+	def test_public_holiday_redirects_to_compensatory_leave_request(self):
+		doc = self.make_request([{"work_date": self.public_holiday, "reason": MOD_OFF}], do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "Compensatory Leave Request", doc.insert)
+
+	def test_neither_flag_is_rejected(self):
+		self.set_flags(hod=0, mod=0)
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "only for employees marked MOD or HOD", doc.insert)
+
+	def test_mod_who_is_not_a_hod_is_allowed(self):
+		self.set_flags(hod=0, mod=1)
+		self.assertTrue(self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}]).name)
+
+	def test_days_awarded_is_forced_to_one(self):
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF, "days_awarded": 2.5}])
+		self.assertEqual(flt(doc.entries[0].days_awarded), 1.0)
+
+	def test_holiday_list_assignment_overrides_employee_holiday_list(self):
+		"""Employee.holiday_list says the date is a working day; the assignment in force
+		that day makes it a weekly off (the Thursday-off HOD case)."""
+		thursday = add_days(today(), -2)
+		other = make_extra_holiday_list("_Test MOD No Holidays", [])
+		frappe.db.set_value("Employee", self.employee.name, "holiday_list", other)
+		thursday_list = make_extra_holiday_list("_Test MOD Thursday Off", [(thursday, 1, "Thursday")])
+		create_holiday_list_assignment("Employee", self.employee.name, thursday_list, from_date=add_days(thursday, -1))
+
+		doc = self.make_request([{"work_date": thursday, "reason": MOD_OFF}])
+		self.assertIn(thursday_list, doc.entries[0].verification_note)
+
+	def test_employee_holiday_list_is_used_when_no_assignment(self):
+		frappe.db.delete("Holiday List Assignment", {"assigned_to": self.employee.name})
+		monday = add_days(today(), -2)
+		emp_list = make_extra_holiday_list("_Test MOD Employee List", [(monday, 1, "Monday")])
+		frappe.db.set_value("Employee", self.employee.name, "holiday_list", emp_list)
+
+		doc = self.make_request([{"work_date": monday, "reason": MOD_OFF}])
+		self.assertIn(emp_list, doc.entries[0].verification_note)
+
+	# ------------------------------------------------------------------ duplicates
+
+	def test_duplicate_mod_off_across_requests_is_rejected(self):
+		self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], submit=True)
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "already claimed", doc.insert)
+
+	def test_mod_off_on_a_date_claimed_for_another_reason_is_rejected(self):
+		self.make_request([{"work_date": self.weekly_off, "reason": OFF_DAY}], submit=True)
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "already claimed", doc.insert)
+
+	def test_same_date_twice_in_one_request_is_rejected(self):
+		doc = self.make_request(
+			[
+				{"work_date": self.weekly_off, "reason": OFF_DAY},
+				{"work_date": self.weekly_off, "reason": MOD_OFF},
+			],
+			do_not_save=True,
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "also claimed on row", doc.insert)
+
+	# ------------------------------------------------------------------ allocation
+
+	def test_approval_creates_an_open_ended_mod_off_allocation(self):
+		doc = self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], submit=True)
+		[allocation] = self.mod_off_allocation()
+		self.assertEqual(doc.entries[0].leave_allocation, allocation.name)
+		self.assertEqual(flt(allocation.new_leaves_allocated), 1.0)
+		self.assertEqual(getdate(allocation.from_date), getdate(add_days(self.weekly_off, 1)))
+		self.assertEqual(getdate(allocation.to_date), getdate(MOD_OFF_VALID_UNTIL))
+		self.assertIn(f"{doc.name}: MOD Off on", allocation.description)
+		# Compensatory Off Day (the settings leave type) is untouched.
+		self.assertIsNone(self.get_allocation())
+
+	def test_second_claim_tops_up_the_same_allocation(self):
+		later = add_days(today(), -1)
+		self.add_weekly_off(later)
+		self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], submit=True)
+		self.make_request([{"work_date": later, "reason": MOD_OFF}], submit=True)
+
+		[allocation] = self.mod_off_allocation()
+		self.assertEqual(flt(allocation.new_leaves_allocated), 2.0)
+		self.assertEqual(flt(allocation.total_leaves_allocated), 2.0)
+		self.assertEqual(self.ledger_total(allocation.name), 2.0)
+
+	def test_earlier_day_approved_after_a_later_one_tops_up_rather_than_overlapping(self):
+		later = add_days(today(), -1)
+		self.add_weekly_off(later)
+		self.make_request([{"work_date": later, "reason": MOD_OFF}], submit=True)
+		self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], submit=True)
+
+		[allocation] = self.mod_off_allocation()
+		self.assertEqual(flt(allocation.new_leaves_allocated), 2.0)
+		self.assertEqual(self.ledger_total(allocation.name), 2.0)
+
+	def test_cancel_reverses_the_mod_off_day(self):
+		later = add_days(today(), -1)
+		self.add_weekly_off(later)
+		self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], submit=True)
+		second = self.make_request([{"work_date": later, "reason": MOD_OFF}], submit=True)
+
+		second.cancel()
+
+		[allocation] = self.mod_off_allocation()
+		self.assertEqual(flt(allocation.new_leaves_allocated), 1.0)
+		self.assertEqual(flt(allocation.total_leaves_allocated), 1.0)
+		self.assertEqual(self.ledger_total(allocation.name), 1.0)
+		self.assertIsNone(frappe.db.get_value("Extra Shift Compensation Entry", second.entries[0].name, "leave_allocation"))
+
+	def test_leave_application_against_open_ended_allocation(self):
+		self.make_request([{"work_date": self.weekly_off, "reason": MOD_OFF}], submit=True)
+		leave_day = add_days(today(), 7)
+		application = frappe.get_doc(
+			{
+				"doctype": "Leave Application",
+				"employee": self.employee.name,
+				"leave_type": MOD_OFF_LEAVE_TYPE,
+				"from_date": leave_day,
+				"to_date": leave_day,
+				"company": "_Test Company",
+				"status": "Approved",
+				"leave_approver": "test@example.com",
+			}
+		)
+		application.insert(ignore_permissions=True)
+		application.submit()
+		self.assertEqual(flt(application.total_leave_days), 1.0)
+
+		from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+
+		self.assertEqual(flt(get_leave_balance_on(self.employee.name, MOD_OFF_LEAVE_TYPE, leave_day)), 0.0)

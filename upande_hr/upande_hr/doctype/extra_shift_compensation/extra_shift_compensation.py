@@ -7,10 +7,25 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_days, cint, flt, format_date, get_link_to_form, getdate, today
 from hrms.hr.utils import create_additional_leave_ledger_entry, get_leave_period
+from hrms.utils.holiday_list import get_assigned_holiday_list
 
 OFF_DAY = "Worked on Off Day"
 LEAVE_DAY = "Reported on Leave Day"
 DOUBLE_SHIFT = "Double Shift"
+MOD_OFF = "MOD Off"
+
+# Leave Type credited for a MOD Off row. The one place this name is spelled: the patch
+# that creates it imports it from here. (ALBA spells theirs "MOD OFF".)
+MOD_OFF_LEAVE_TYPE = "MOD Off"
+
+# MOD Off does not expire. A Leave Allocation must have a to_date, and HRMS refuses a
+# second allocation of the same type overlapping the first, so every MOD Off day an
+# employee earns accumulates on one allocation that runs to this date.
+MOD_OFF_VALID_UNTIL = "2099-12-31"
+
+# Attendance statuses, and any Employee Checkin, that count as evidence a MOD Off
+# day was actually worked.
+WORKED_ATTENDANCE = ("Present", "Half Day", "Work From Home")
 
 SETTINGS = "Extra Shift Compensation Settings"
 
@@ -33,6 +48,31 @@ def get_settings():
 	)
 
 
+def get_mod_off_holiday_list(employee, as_on):
+	"""The Holiday List in force for `employee` on `as_on`.
+
+	The employee's latest submitted Holiday List Assignment on or before the date, else
+	Employee.holiday_list, else the company's (assignment, then Company default).
+	HRMS's get_holiday_list_for_employee() skips Employee.holiday_list and goes straight
+	from the employee's assignment to the company's."""
+	holiday_list = get_assigned_holiday_list(employee, as_on)
+	if holiday_list:
+		return holiday_list
+
+	holiday_list, company = frappe.db.get_value("Employee", employee, ["holiday_list", "company"])
+	return (
+		holiday_list
+		or get_assigned_holiday_list(company, as_on)
+		or frappe.db.get_value("Company", company, "default_holiday_list")
+	)
+
+
+def ledger_date(allocation, valid_from):
+	"""A ledger entry may not start before its allocation (see
+	get_later_open_ended_allocation); otherwise it starts the day after the work date."""
+	return max(getdate(valid_from), getdate(allocation.from_date))
+
+
 class ExtraShiftCompensation(Document):
 	def validate(self):
 		self.set_requested_by()
@@ -40,6 +80,9 @@ class ExtraShiftCompensation(Document):
 
 		settings = get_settings()
 		for row in self.entries:
+			if row.reason == MOD_OFF:
+				# One MOD day earns one day, whatever was typed.
+				row.days_awarded = 1
 			self.validate_row_dates(row, settings)
 			self.validate_row_days_awarded(row)
 			self.validate_no_duplicate_entry(row)
@@ -181,6 +224,8 @@ class ExtraShiftCompensation(Document):
 			row.verification_note = self.verify_leave_day(row)
 		elif row.reason == DOUBLE_SHIFT:
 			row.verification_note = self.describe_punches(row)
+		elif row.reason == MOD_OFF:
+			row.verification_note = self.verify_mod_off(row)
 
 	def verify_off_day(self, row):
 		# as_on matters: Holiday List Assignment is date-effective, so a backdated
@@ -259,6 +304,125 @@ class ExtraShiftCompensation(Document):
 			format_date(leave.to_date),
 		)
 
+	def verify_mod_off(self, row):
+		"""A HOD/MOD who worked their own weekly off as Manager on Duty.
+
+		Only a weekly off counts: a public holiday goes through Compensatory Leave
+		Request, and any other day is an ordinary working day. Whether they actually
+		worked is recorded in the note, not enforced - same as Worked on Off Day, which
+		does not look at attendance at all - so the approver decides."""
+		self.validate_mod_off_eligibility(row)
+		self.validate_no_duplicate_in_request(row)
+
+		work_date = getdate(row.work_date)
+		holiday_list = get_mod_off_holiday_list(row.employee, work_date)
+		if not holiday_list:
+			frappe.throw(
+				_(
+					"Row #{0} ({1}): no Holiday List is assigned to the employee or their company "
+					"on {2}, so a weekly off cannot be verified."
+				).format(row.idx, self.row_label(row), frappe.bold(format_date(work_date)))
+			)
+
+		holiday = frappe.db.get_value(
+			"Holiday",
+			{"parent": holiday_list, "holiday_date": work_date},
+			["name", "weekly_off", "description"],
+			as_dict=True,
+		)
+		if not holiday:
+			frappe.throw(
+				_(
+					"Row #{0} ({1}): {2} is not a weekly off on Holiday List {3}. "
+					"MOD Off can only be claimed for the employee's own weekly off."
+				).format(
+					row.idx,
+					self.row_label(row),
+					frappe.bold(format_date(work_date)),
+					frappe.bold(holiday_list),
+				),
+				title=_("Not a Weekly Off"),
+			)
+
+		if not holiday.weekly_off:
+			frappe.throw(
+				_(
+					"Row #{0} ({1}): {2} is the public holiday {3}, not a weekly off. "
+					"Claim working a public holiday through a {4} instead."
+				).format(
+					row.idx,
+					self.row_label(row),
+					frappe.bold(format_date(work_date)),
+					frappe.bold(holiday.description or holiday.name),
+					f"""<a href="/app/compensatory-leave-request/new">{_("Compensatory Leave Request")}</a>""",
+				),
+				title=_("Use Compensatory Leave Request"),
+			)
+
+		day = work_date.strftime("%a") + " " + format_date(work_date)
+		return _("MOD Off: {0} is a weekly off on {1}; {2}").format(
+			day, holiday_list, self.describe_mod_off_evidence(row.employee, work_date)
+		)
+
+	def validate_mod_off_eligibility(self, row):
+		flags = frappe.db.get_value(
+			"Employee", row.employee, ["custom_is_mod", "custom_is_hod"], as_dict=True
+		) or frappe._dict()
+		if cint(flags.custom_is_mod) or cint(flags.custom_is_hod):
+			return
+		frappe.throw(
+			_(
+				"Row #{0} ({1}): MOD Off is only for employees marked MOD or HOD on their "
+				"Employee record."
+			).format(row.idx, self.row_label(row)),
+			title=_("Not a MOD or HOD"),
+		)
+
+	def validate_no_duplicate_in_request(self, row):
+		"""validate_no_duplicate_entry() only looks at other, submitted requests. Also stop
+		a MOD Off row sharing its employee and date with another row of this request."""
+		for other in self.entries:
+			if (
+				other is not row
+				and other.employee == row.employee
+				and other.work_date
+				and getdate(other.work_date) == getdate(row.work_date)
+				and other.row_status != "Rejected"
+			):
+				frappe.throw(
+					_("Row #{0} ({1}): {2} is also claimed on row #{3} of this request.").format(
+						row.idx, self.row_label(row), frappe.bold(format_date(row.work_date)), other.idx
+					)
+				)
+
+	def describe_mod_off_evidence(self, employee, work_date):
+		attendance = frappe.db.get_value(
+			"Attendance",
+			{
+				"employee": employee,
+				"attendance_date": work_date,
+				"docstatus": 1,
+				"status": ("in", WORKED_ATTENDANCE),
+			},
+			"status",
+		)
+		punches = frappe.db.count(
+			"Employee Checkin",
+			{
+				"employee": employee,
+				"time": ("between", [f"{work_date} 00:00:00", f"{work_date} 23:59:59"]),
+			},
+		)
+		if not (attendance or punches):
+			return _("no Attendance or check-ins found. Verify before approving.")
+
+		found = []
+		if attendance:
+			found.append(_("Attendance {0}").format(attendance))
+		if punches:
+			found.append(_("{0} check-in(s) found").format(punches))
+		return ", ".join(found) + "."
+
 	def describe_punches(self, row):
 		"""Double shifts are not machine-verifiable here: the rota is barely loaded and
 		punch data is noisy, so record what the punches say and let the approver judge."""
@@ -336,10 +500,15 @@ class ExtraShiftCompensation(Document):
 		or create one. Mirrors CompensatoryLeaveRequest.on_submit() so the leave ledger
 		entry is written the same way."""
 		valid_from = add_days(getdate(row.work_date), 1)
+		if row.reason == MOD_OFF:
+			leave_type, valid_until = MOD_OFF_LEAVE_TYPE, getdate(MOD_OFF_VALID_UNTIL)
+		else:
+			leave_type, valid_until = settings.leave_type, None
+
 		company = frappe.db.get_value("Employee", row.employee, "company") or self.company
 		leave_period = get_leave_period(valid_from, valid_from, company)
 
-		if not leave_period:
+		if not (leave_period or valid_until):
 			frappe.throw(
 				_(
 					"Row #{0} ({1}): the compensatory day earned on {2} would be valid from {3}, "
@@ -356,10 +525,14 @@ class ExtraShiftCompensation(Document):
 			)
 
 		days = flt(row.days_awarded)
-		allocation = self.get_existing_allocation(row, settings.leave_type, valid_from)
+		allocation = self.get_existing_allocation(row, leave_type, valid_from)
+		if not allocation and valid_until:
+			allocation = self.get_later_open_ended_allocation(row, leave_type, valid_from)
 
 		if not allocation:
-			return self.create_leave_allocation(row, settings.leave_type, leave_period, valid_from, days)
+			return self.create_leave_allocation(
+				row, leave_type, valid_from, valid_until or leave_period[0].to_date, days
+			)
 
 		# Increment, never replace: allocations on this leave type also carry entitlement
 		# granted outside this feature.
@@ -370,7 +543,7 @@ class ExtraShiftCompensation(Document):
 
 		# Ledger entry for the delta only. Note this mutates the in-memory allocation,
 		# so it must run after the db_set calls above and the doc is not reused after.
-		create_additional_leave_ledger_entry(allocation, days, valid_from)
+		create_additional_leave_ledger_entry(allocation, days, ledger_date(allocation, valid_from))
 		return allocation
 
 	def debit_comp_off(self, row):
@@ -388,7 +561,9 @@ class ExtraShiftCompensation(Document):
 		allocation.db_set("new_leaves_allocated", new_leaves)
 		allocation.db_set("total_leaves_allocated", flt(allocation.unused_leaves) + new_leaves)
 
-		create_additional_leave_ledger_entry(allocation, days * -1, add_days(getdate(row.work_date), 1))
+		create_additional_leave_ledger_entry(
+			allocation, days * -1, ledger_date(allocation, add_days(getdate(row.work_date), 1))
+		)
 		row.db_set("leave_allocation", None)
 
 	def get_existing_allocation(self, row, leave_type, valid_from):
@@ -405,7 +580,25 @@ class ExtraShiftCompensation(Document):
 		)
 		return frappe.get_doc("Leave Allocation", name) if name else None
 
-	def create_leave_allocation(self, row, leave_type, leave_period, valid_from, days):
+	def get_later_open_ended_allocation(self, row, leave_type, valid_from):
+		"""A MOD Off allocation runs to MOD_OFF_VALID_UNTIL, so when an earlier MOD day is
+		approved after a later one, a new allocation from the earlier date would overlap
+		the existing one and HRMS would refuse it. Top up the existing one instead; the
+		day becomes usable from that allocation's from_date."""
+		name = frappe.db.get_value(
+			"Leave Allocation",
+			{
+				"employee": row.employee,
+				"leave_type": leave_type,
+				"from_date": (">", valid_from),
+				"docstatus": 1,
+			},
+			"name",
+			order_by="from_date asc",
+		)
+		return frappe.get_doc("Leave Allocation", name) if name else None
+
+	def create_leave_allocation(self, row, leave_type, valid_from, to_date, days):
 		allocation = frappe.get_doc(
 			{
 				"doctype": "Leave Allocation",
@@ -413,7 +606,7 @@ class ExtraShiftCompensation(Document):
 				"employee_name": row.employee_name,
 				"leave_type": leave_type,
 				"from_date": valid_from,
-				"to_date": leave_period[0].to_date,
+				"to_date": to_date,
 				"carry_forward": cint(frappe.db.get_value("Leave Type", leave_type, "is_carry_forward")),
 				"new_leaves_allocated": days,
 				"total_leaves_allocated": days,
