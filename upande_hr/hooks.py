@@ -85,6 +85,7 @@ doctype_js = {"Employee": "public/js/employee.js"}
 # 	"methods": "upande_hr.utils.jinja_methods",
 # 	"filters": "upande_hr.utils.jinja_filters"
 # }
+jinja = {"methods": ["upande_hr.weekly_hr_report.print_assets.weekly_hr_report_assets"]}
 
 # Fixtures
 # ------------
