@@ -92,3 +92,95 @@ def add_case_management_card():
 		workspace.content = json.dumps(content)
 
 	workspace.save(ignore_permissions=True)
+
+
+# ---------------------------------------------------------------- HR Dashboard shortcut
+
+DASHBOARD_WORKSPACE = "HR"
+DASHBOARD_LABEL = "HR Dashboard"
+DASHBOARD_URL = "/hr-dashboard"
+DASHBOARD_BLOCK_ID = "upandeHrDashboard"
+DASHBOARD_SHORTCUT_COLUMN_WIDTH = 3
+# Set once the shortcut has been added, so a shortcut HR later removes is not put back.
+DASHBOARD_ADDED_FLAG = "upande_hr_hr_dashboard_shortcut_added"
+
+
+def _flag_set(key):
+	"""Read the added-once flag from the table: frappe.db.get_global goes through a
+	per-process cache whose invalidation waits for commit."""
+	return bool(frappe.db.get_value("DefaultValue", {"parent": "__global", "defkey": key}, "defvalue"))
+
+
+def add_hr_dashboard_shortcut():
+	"""Add a URL shortcut to /hr-dashboard on the HR workspace, once.
+
+	Same shape as add_case_management_card (no Workspace fixture, run from after_install
+	and after_migrate), with one difference the brief asks for: HR's own edits win.
+
+	- Already there: any shortcut pointing at /hr-dashboard, whatever its label, so a
+	  renamed shortcut counts as present. Nothing is changed.
+	- Removed by HR: once added, a flag is set and the shortcut is never re-added. The
+	  cost is that a workspace re-import from HRMS's JSON (which replaces the row
+	  wholesale) drops it for good too; `frappe.db.set_global(DASHBOARD_ADDED_FLAG, None)`
+	  lets the next migrate add it again.
+	"""
+	if not frappe.db.exists("Workspace", DASHBOARD_WORKSPACE):
+		return
+
+	workspace = frappe.get_doc("Workspace", DASHBOARD_WORKSPACE)
+	if any(
+		row.type == "URL" and (row.url or "").rstrip("/") == DASHBOARD_URL for row in workspace.shortcuts
+	):
+		frappe.db.set_global(DASHBOARD_ADDED_FLAG, "1")
+		return
+	if _flag_set(DASHBOARD_ADDED_FLAG):
+		return
+
+	workspace.append(
+		"shortcuts",
+		{"type": "URL", "label": DASHBOARD_LABEL, "url": DASHBOARD_URL, "color": "Grey"},
+	)
+	# A shortcut only renders if a block in `content` names it; shortcut_name has to equal
+	# the shortcut's label.
+	content = json.loads(workspace.content or "[]")
+	if not any(
+		block.get("type") == "shortcut" and (block.get("data") or {}).get("shortcut_name") == DASHBOARD_LABEL
+		for block in content
+	):
+		# First in the shortcut row, or at the top when the workspace has none.
+		first_shortcut = next((i for i, b in enumerate(content) if b.get("type") == "shortcut"), 0)
+		content.insert(
+			first_shortcut,
+			{
+				"id": DASHBOARD_BLOCK_ID,
+				"type": "shortcut",
+				"data": {"shortcut_name": DASHBOARD_LABEL, "col": DASHBOARD_SHORTCUT_COLUMN_WIDTH},
+			},
+		)
+		workspace.content = json.dumps(content)
+
+	workspace.save(ignore_permissions=True)
+	frappe.db.set_global(DASHBOARD_ADDED_FLAG, "1")
+
+
+def remove_hr_dashboard_shortcut():
+	"""Uninstall: drop the shortcut (the page goes with the app) and the added-once flag."""
+	frappe.db.delete("DefaultValue", {"parent": "__global", "defkey": DASHBOARD_ADDED_FLAG})
+	frappe.clear_cache()
+	if not frappe.db.exists("Workspace", DASHBOARD_WORKSPACE):
+		return
+	workspace = frappe.get_doc("Workspace", DASHBOARD_WORKSPACE)
+	ours = [r for r in workspace.shortcuts if r.type == "URL" and (r.url or "").rstrip("/") == DASHBOARD_URL]
+	if not ours:
+		return
+	labels = {r.label for r in ours}
+	workspace.shortcuts = [r for r in workspace.shortcuts if r not in ours]
+	content = json.loads(workspace.content or "[]")
+	workspace.content = json.dumps(
+		[
+			b
+			for b in content
+			if not (b.get("type") == "shortcut" and (b.get("data") or {}).get("shortcut_name") in labels)
+		]
+	)
+	workspace.save(ignore_permissions=True)

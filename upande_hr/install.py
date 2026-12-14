@@ -2,9 +2,14 @@ import json
 
 import frappe
 
+from upande_hr.setup.desktop_icon import add_hr_dashboard_desktop_icon, remove_hr_dashboard_desktop_icon
 from upande_hr.setup.grievance_types import seed_grievance_types
 from upande_hr.setup.separation_types import seed_separation_types
-from upande_hr.setup.workspace import add_case_management_card
+from upande_hr.setup.workspace import (
+	add_case_management_card,
+	add_hr_dashboard_shortcut,
+	remove_hr_dashboard_shortcut,
+)
 from upande_hr.upande_hr.employee_details import refresh_ages
 
 DEFAULT_REMINDER_DAYS = (30, 14, 7, 0)
@@ -18,6 +23,8 @@ def after_install():
 	seed_grievance_types()
 	seed_separation_types()
 	add_case_management_card()
+	add_hr_dashboard_shortcut()
+	add_hr_dashboard_desktop_icon()
 
 	set_default_reminder_days()
 	set_default_email_template()
@@ -28,6 +35,8 @@ def after_install():
 
 def after_migrate():
 	add_case_management_card()
+	add_hr_dashboard_shortcut()
+	add_hr_dashboard_desktop_icon()
 	# Fills custom_age the first time the field lands, rather than leaving every
 	# existing employee at 0 until the nightly job. One UPDATE, so cheap to repeat.
 	refresh_ages()
@@ -90,7 +99,8 @@ def _app_installed():
 
 
 def after_uninstall():
-	"""Remove what the Employee Contract feature leaves behind once the app is gone.
+	"""Remove what the Employee Contract feature, the HR Dashboard shortcut and its Desktop tile leave behind
+	once the app is gone.
 
 	remove_app drops the module's doctypes and their tables, Employee Contract records
 	included. Records in other doctypes that point at them stay unless deleted here.
@@ -100,6 +110,8 @@ def after_uninstall():
 		return
 
 	_delete_contract_records()
+	remove_hr_dashboard_shortcut()
+	remove_hr_dashboard_desktop_icon()
 	frappe.db.commit()  # nosemgrep
 	# remove_app commits before running after_uninstall and bench ends with frappe.destroy()
 	# (no commit), so without this the deletes above would be rolled back.
