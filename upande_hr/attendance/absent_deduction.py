@@ -1,12 +1,15 @@
 # Copyright (c) 2026, Upande and contributors
 # For license information, please see license.txt
 
-"""Weekly Absent -> Annual Leave deduction.
+"""Monthly Absent -> Annual Leave deduction.
 
-Every Sunday night each Attendance marked Absent in the last two weeks (never before
-Deduct From) is checked against the ways an absence can be excused. An unexcused day is covered by a one-day
+On the Deduction Cut-off Day of each month (default the 25th, just before payroll) each
+Attendance marked Absent in the period that has just closed (the previous month's cut-off
+day to yesterday), plus Catch-up Days before it and never before Deduct From, is checked
+against the ways an absence can be excused. An unexcused day is covered by a one-day
 Annual Leave Application, created and submitted directly at Approved with
-custom_auto_deducted = 1, and the employee is emailed.
+custom_auto_deducted = 1. Each employee gets one email listing all their deducted days,
+and HR gets one summary of the days that need them.
 
 Opt-in per site through HR Settings.custom_enable_absent_al_deduction.
 
@@ -16,7 +19,7 @@ never deducted. Employee Checkin is not read at all: how many scans make a day P
 Half Day or Absent is the shift's auto-attendance decision, and HR corrects the result in
 Attendance (Attendance Requests, leave, manual edits), so the deduction follows Attendance.
 A working day with no submitted Attendance at all is not deducted either; it is listed as
-"No attendance marked" in the run's result and in the Friday preview, for HR to chase.
+"No attendance marked" in the run's result, the HR summary and the preview, for HR to chase.
 
 Altura additions (settings in absence_settings.py, all on the HR Settings Upande tab):
 
@@ -30,8 +33,9 @@ Altura additions (settings in absence_settings.py, all on the HR Settings Upande
   real run writes one Error Log per date. Many Absent is a device failure auto-attendance
   has turned into Absent marks; many missing is a sync or marking job that has not run.
 - Excuses for an Absent day: a pending Leave Application (draft or submitted, not Rejected
-  or Cancelled, any leave type), a pending Attendance Request (draft, in a workflow state
-  that is not final), an approved Gate Pass, or a holiday. A submitted Attendance Request
+  or Cancelled, any leave type), a pending Attendance Request (draft, and no active
+  workflow, an empty workflow state or a state with an outgoing transition), an approved
+  Gate Pass, or a holiday. A submitted Attendance Request
   does not excuse: on submit HRMS rewrites the day's Attendance itself, so an Absent left
   standing afterwards is HR's correction.
 - Every employee-date handled is written to Absence Leave Deduction, whose name is
@@ -47,15 +51,16 @@ Altura additions (settings in absence_settings.py, all on the HR Settings Upande
   dry run each planned Annual Leave deduction lowers the balance the employee's next day is
   planned against, the way the real run's booked Leave Applications do, so the actions and
   balances it reports are the ones the real run would produce (see PendingDeductions). The
-  scheduled run, the dry run and the Friday preview all go through _run().
-- The scheduled run does not work out "this week" from the date it runs on: the scheduler
-  starts a 23:59 Sunday job at Monday 00:00 often enough (Altura, 23 Nov 2026), and that
-  skipped every week. It covers CATCH_UP_DAYS back to the day that has just ended (see
-  get_catch_up_window), so a late start, a missed week or a Monday start all land on the
-  right days. The log's employee + date name keeps a re-covered day from being deducted
-  twice; a day already Flagged to HR is left for HR rather than re-flagged every run. The
-  same look-back picks up Attendance that auto-attendance marks after the run (HRMS marks
-  a day with no check-ins a day late, so Sunday's no-shows are only there next week).
+  scheduled run, the dry run and the preview (deduction_preview.py) all go through _run().
+- Schedule (run_daily, every day at 01:00): the deduction runs on the cut-off day, or on the
+  first day after it that the job runs at all, for the last closed period (get_period); the
+  period run last is kept in frappe.defaults so it never runs twice. The preview is made the
+  same way from the Preview Day until the next cut-off day. Every period's window starts
+  Catch-up Days before the period (get_window_start), which picks up Attendance marked
+  after the previous run: HRMS marks a day with no check-ins a day late, so the 24th's
+  no-shows are not Absent yet at 01:00 on the 25th. The log's employee + date name keeps
+  a re-covered day from being deducted twice; a day already Flagged to HR is left for HR
+  rather than re-flagged every run.
 - Holidays are read exactly as auto-attendance reads them (get_holiday_list): the shift's
   own Holiday List if it has one, else the employee's assignment on that date. MOD Roster
   lists (mod_roster.py) reach this through the assignment, so a MOD's OFF duty day is
@@ -73,24 +78,21 @@ Notes on the Leave Application that gets created:
   warns and the debt carries forward. The "Annual Leave Negative Limit" Server Script fires on
   "Awaiting..." states only and does not see these.
 - On submit HRMS flips the day's Attendance from Absent to On Leave, so a re-run of the
-  same week finds nothing left to deduct. The Absence Leave Deduction row keeps the link
+  same period finds nothing left to deduct. The Absence Leave Deduction row keeps the link
   to that Attendance, which is how the day stays identifiable as an absence.
 """
-
-from datetime import timedelta
 
 import frappe
 from frappe import _
 from frappe.model.base_document import get_controller
 from frappe.utils import (
 	add_days,
+	add_months,
 	cint,
 	date_diff,
 	flt,
 	formatdate,
-	get_datetime,
 	getdate,
-	now_datetime,
 	today,
 )
 from hrms.hr.doctype.leave_application.leave_application import (
@@ -131,8 +133,7 @@ ACTION_DONE = "Already processed"
 NO_ATTENDANCE = "No attendance marked"
 DRAFT_ATTENDANCE = "Attendance saved but not submitted"
 
-# Why a deducted day was not excused. Also the employee email's {{ reason }}, which the
-# shipped template reads as "a working day with {{ reason }}".
+# Why a deducted day was not excused (the reason and the Leave Application's description).
 NO_EXCUSE = "no approved leave, attendance request or gate pass on record"
 
 # Outage guard: more than this share of the in-scope employees working on a date Absent, or
@@ -141,56 +142,119 @@ NO_EXCUSE = "no approved leave, attendance request or gate pass on record"
 OUTAGE_SHARE = 0.5
 OUTAGE_ABSENT = "Absent"
 OUTAGE_MISSING = "with no attendance"
+# The last days of a window are not checked for missing Attendance: HRMS marks a day with
+# no check-ins a day late, so at 01:00 on the cut-off day most of the day before is still
+# unmarked. Those days are listed as no attendance marked, their Absents are deducted, and
+# catch-up re-checks the unmarked ones next period. The Absent leg still applies.
+MISSING_GRACE_DAYS = 2
 
-# Scheduled run: how far back each run looks, and how close to midnight a run must be for
-# the day it runs on to count as finished (so the 23:59 Sunday run includes Sunday).
-CATCH_UP_DAYS = 14
-DAY_END_GRACE = timedelta(hours=1)
+# frappe.defaults keys: the end date of the last period deducted / previewed by run_daily.
+LAST_RUN_KEY = "upande_hr_absence_deduction_last_period_end"
+LAST_PREVIEW_KEY = "upande_hr_absence_deduction_last_preview_period_end"
 
 
-def run_weekly():
-	"""Scheduler entry point - cron 59 23 * * 0."""
+def run_daily(as_of=None):
+	"""Scheduler entry point - cron 0 1 * * *. Gated on the deduction checkbox.
+
+	Deducts the last closed period once it is due and has not run, then makes the preview
+	of the open period once it is due and has not been made. Neither depends on the job
+	running on the exact day: a day the scheduler misses is made up the next time it runs.
+	"""
 	if not frappe.db.get_single_value("HR Settings", SETTINGS_FLAG):
 		return
-	deduct_recent_absences()
+	as_of = getdate(as_of or today())
+	settings = get_settings()
+
+	if is_deduction_due(as_of, settings):
+		try:
+			deduct_closed_period(as_of, settings)
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title="Absence deduction: scheduled run failed")
+
+	if is_preview_due(as_of, settings):
+		from upande_hr.attendance.deduction_preview import create_preview
+
+		try:
+			create_preview(as_of)
+			frappe.db.set_default(LAST_PREVIEW_KEY, str(get_period(as_of, settings.cutoff_day)[1]))
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title="Absence deduction: preview failed")
 
 
-def get_catch_up_window(now=None, start_date=None) -> tuple:
-	"""(from_date, to_date) for a scheduled run at `now`.
-
-	to_date is the last day that has ended: yesterday, or today when the run is within
-	DAY_END_GRACE of midnight (the 23:59 Sunday run). from_date is CATCH_UP_DAYS before
-	today, never before Deduct From. from_date > to_date when Deduct From is in the future.
-	"""
-	now = get_datetime(now or now_datetime())
-	to_date = add_days(getdate(now + DAY_END_GRACE), -1)
-	from_date = add_days(getdate(now), -CATCH_UP_DAYS)
-	if start_date:
-		from_date = max(from_date, getdate(start_date))
-	return from_date, to_date
+def get_period(date, cutoff_day: int) -> tuple:
+	"""(start, end) of the deduction period `date` falls in: from a cut-off day to the day
+	before the next one. Cut-off 25: 25 Dec to 24 Jan. Cut-off 1: the calendar month."""
+	date = getdate(date)
+	cutoff_day = cint(cutoff_day)
+	start = date.replace(day=cutoff_day)
+	if date.day < cutoff_day:
+		start = add_months(start, -1)
+	return start, add_days(add_months(start, 1), -1)
 
 
-def deduct_recent_absences(now=None) -> dict | None:
-	"""The scheduled run: every not-yet-handled Absent day in the catch-up window."""
-	from_date, to_date = get_catch_up_window(now, get_settings().start_date)
-	if from_date > to_date:
+def get_closed_period(as_of, cutoff_day: int) -> tuple:
+	"""The last period that has ended before `as_of`: on the cut-off day, the period ending
+	yesterday; on any later day, still that one, until the next cut-off day."""
+	start, _end = get_period(as_of, cutoff_day)
+	return get_period(add_days(start, -1), cutoff_day)
+
+
+def get_preview_date(period_start, preview_day: int):
+	"""The Preview Day inside the period starting on `period_start`."""
+	period_start = getdate(period_start)
+	if preview_day >= period_start.day:
+		return period_start.replace(day=preview_day)
+	return add_months(period_start, 1).replace(day=preview_day)
+
+
+def get_window_start(period_start, settings):
+	"""Catch-up Days before the period start, never before Deduct From."""
+	start = add_days(getdate(period_start), -cint(settings.catch_up_days))
+	if settings.start_date:
+		start = max(start, getdate(settings.start_date))
+	return start
+
+
+def get_period_end_done(key: str):
+	value = frappe.db.get_default(key)
+	return getdate(value) if value else None
+
+
+def is_deduction_due(as_of, settings) -> bool:
+	_start, end = get_closed_period(as_of, settings.cutoff_day)
+	done = get_period_end_done(LAST_RUN_KEY)
+	return not done or done < end
+
+
+def is_preview_due(as_of, settings) -> bool:
+	if not settings.preview_day:
+		return False
+	start, end = get_period(as_of, settings.cutoff_day)
+	if getdate(as_of) < get_preview_date(start, settings.preview_day):
+		return False
+	done = get_period_end_done(LAST_PREVIEW_KEY)
+	return not done or done < end
+
+
+def deduct_closed_period(as_of=None, settings=None) -> dict | None:
+	"""The scheduled run: the last closed period, from Catch-up Days before it. Records the
+	period as done; returns None (and records nothing) when Deduct From is after it."""
+	settings = settings or get_settings()
+	period_start, period_end = get_closed_period(as_of or today(), settings.cutoff_day)
+	from_date = get_window_start(period_start, settings)
+	if from_date > period_end:
 		return None
-	result = _run(from_date, to_date, dry_run=False, skip_flagged=True)
-	return log_summary(result)
-
-
-@frappe.whitelist()
-def deduct_unexcused_absences(week_of: str | None = None, employee: str | None = None) -> dict:
-	"""Deduct for the Monday-Sunday week containing `week_of` (default: this week).
-
-	Callable by HR from the console or an API call to re-run a week or smoke-test one
-	employee. A manual run deliberately ignores the HR Settings toggle: the toggle gates
-	the schedule, not an explicit request from HR. The start date still applies.
-	"""
-	frappe.only_for(("HR Manager", "System Manager"))
-
-	week_start, week_end = get_week(week_of)
-	result = _run(week_start, week_end, dry_run=False, employee=employee)
+	result = _run(
+		from_date,
+		period_end,
+		dry_run=False,
+		skip_flagged=True,
+		period_start=period_start,
+		period_end=period_end,
+	)
+	frappe.db.set_default(LAST_RUN_KEY, str(period_end))
 	return log_summary(result)
 
 
@@ -203,7 +267,8 @@ def log_summary(result: dict) -> dict:
 		]
 
 	summary = {
-		"week": f"{result['from_date']} to {result['to_date']}",
+		"period": f"{result['period_start']} to {result['period_end']}",
+		"window": f"{result['from_date']} to {result['to_date']}",
 		"deducted": pick(ACTION_DEDUCT, ACTION_LWP),
 		"excused": pick(ACTION_EXCUSED, ACTION_DONE),
 		"flagged": pick(ACTION_FLAG),
@@ -217,19 +282,63 @@ def log_summary(result: dict) -> dict:
 
 @frappe.whitelist()
 def run_absence_deduction(
-	from_date: str, to_date: str, dry_run: int = 1, employee: str | None = None
+	from_date: str | None = None,
+	to_date: str | None = None,
+	dry_run: int = 1,
+	employee: str | None = None,
+	as_of: str | None = None,
 ) -> dict:
-	"""Run the deduction over any date range. dry_run=1 (default) writes nothing.
+	"""Run the deduction over a date range, or for the period a run on `as_of` covers.
+	dry_run=1 (default) writes nothing.
+
+	With from_date and to_date, exactly that range. Without them, the window the scheduled
+	run on `as_of` (default today) covers: the last closed period, from Catch-up Days before
+	it. A real run emails like the scheduled one but does not mark the period as run, so
+	the scheduled run still comes (and finds the days already handled). It ignores the HR
+	Settings checkbox, which gates the schedule only.
 
 	Returns one row per Absent employee-date: the reason, the leave balance and the
-	action taken (or that would be taken). Same logic as the weekly job.
+	action taken (or that would be taken). Same logic as the scheduled job.
 	"""
 	frappe.only_for(("HR Manager", "System Manager"))
-	return _run(getdate(from_date), getdate(to_date), dry_run=cint(dry_run), employee=employee)
+	if from_date or to_date:
+		if not (from_date and to_date):
+			frappe.throw(_("Give both From Date and To Date, or neither (to use As Of)."))
+		return _run(getdate(from_date), getdate(to_date), dry_run=cint(dry_run), employee=employee)
 
-
-def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_flagged: bool = False) -> dict:
 	settings = get_settings()
+	period_start, period_end = get_closed_period(as_of or today(), settings.cutoff_day)
+	from_date = get_window_start(period_start, settings)
+	if from_date > period_end:
+		frappe.throw(
+			_("Deduct From ({0}) is after the period {1} to {2}: nothing to deduct.").format(
+				formatdate(settings.start_date), formatdate(period_start), formatdate(period_end)
+			)
+		)
+	return _run(
+		from_date,
+		period_end,
+		dry_run=cint(dry_run),
+		employee=employee,
+		period_start=period_start,
+		period_end=period_end,
+	)
+
+
+def _run(
+	from_date,
+	to_date,
+	dry_run: bool,
+	employee: str | None = None,
+	skip_flagged: bool = False,
+	period_start=None,
+	period_end=None,
+) -> dict:
+	"""The deduction over from_date..to_date. period_start/period_end are what the emails
+	call the period (the scheduled run's window starts before it); default the range."""
+	settings = get_settings()
+	period_start = getdate(period_start or from_date)
+	period_end = getdate(period_end or to_date)
 	if not dry_run and not settings.start_date:
 		frappe.throw(_("Set Deduct From on HR Settings > Upande before running the deduction."))
 	if from_date > to_date:
@@ -239,7 +348,7 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 	# Counted over the whole in-scope population even for a one-employee run, so that
 	# re-running a single employee cannot get round the guard.
 	census = get_census(from_date, to_date, settings)
-	outages = get_outages(census)
+	outages = get_outages(census, missing_until=add_days(to_date, -MISSING_GRACE_DAYS))
 	no_attendance = get_no_attendance(census, settings, employee)
 	if skip_flagged:
 		# Already reported to HR by an earlier run; only an explicit run re-checks them.
@@ -254,7 +363,16 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 
 	if not dry_run:
 		log_outages(outages)
-		send_hr_summary([r for r in rows if r.status in (FLAGGED, ERROR)], from_date, to_date, outages)
+		notify_employees(rows, settings, period_start, period_end)
+		send_hr_summary(
+			[r for r in rows if r.status in (FLAGGED, ERROR)],
+			from_date,
+			to_date,
+			outages,
+			no_attendance=no_attendance,
+			period_start=period_start,
+			period_end=period_end,
+		)
 
 	counts = {}
 	for row in rows:
@@ -266,6 +384,8 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 	return {
 		"from_date": str(from_date),
 		"to_date": str(to_date),
+		"period_start": str(period_start),
+		"period_end": str(period_end),
 		"dry_run": cint(dry_run),
 		"settings": {
 			"grades": settings.grades or _("All employees"),
@@ -273,6 +393,9 @@ def _run(from_date, to_date, dry_run: bool, employee: str | None = None, skip_fl
 			"leave_type": settings.leave_type,
 			"start_date": str(settings.start_date or ""),
 			"on_insufficient_balance": settings.on_insufficient_balance,
+			"cutoff_day": settings.cutoff_day,
+			"preview_day": settings.preview_day,
+			"catch_up_days": settings.catch_up_days,
 		},
 		"counts": counts,
 		"outage_dates": {str(date): describe_outage(outage) for date, outage in sorted(outages.items())},
@@ -312,12 +435,6 @@ class PendingDeductions:
 
 def is_flagged(absence) -> bool:
 	return frappe.db.get_value(LOG, make_name(absence.employee, absence.attendance_date), "status") == FLAGGED
-
-
-def get_week(week_of: str | None) -> tuple:
-	day = getdate(week_of or today())
-	monday = add_days(day, -day.weekday())
-	return monday, add_days(monday, 6)
 
 
 def get_absences(from_date, to_date, settings, employee: str | None = None) -> list:
@@ -427,10 +544,13 @@ def get_census(from_date, to_date, settings) -> dict:
 	return census
 
 
-def get_outages(census) -> dict:
+def get_outages(census, missing_until=None) -> dict:
 	"""{date: _dict(absent, missing, working, reasons)} for each date where more than
 	OUTAGE_SHARE of the in-scope employees working that day are Absent, or have no
-	submitted Attendance at all. Absent is counted before any excuse is looked at."""
+	submitted Attendance at all. Absent is counted before any excuse is looked at.
+
+	The missing-Attendance leg only applies up to `missing_until` (inclusive), when given;
+	_run stops it MISSING_GRACE_DAYS before the end of its window."""
 	outages = {}
 	for date, day in census.items():
 		working = len(day.working)
@@ -438,10 +558,11 @@ def get_outages(census) -> dict:
 			continue
 		absent = sum(1 for e in day.working if day.marked.get(e) == "Absent")
 		missing = sum(1 for e in day.working if e not in day.marked)
+		check_missing = missing_until is None or date <= getdate(missing_until)
 		reasons = [
 			reason
 			for reason, count in ((OUTAGE_ABSENT, absent), (OUTAGE_MISSING, missing))
-			if count > working * OUTAGE_SHARE
+			if count > working * OUTAGE_SHARE and (reason == OUTAGE_ABSENT or check_missing)
 		]
 		if reasons:
 			outages[date] = frappe._dict(absent=absent, missing=missing, working=working, reasons=reasons)
@@ -470,8 +591,8 @@ def is_outage_logged(date) -> bool:
 
 
 def log_outages(outages: dict):
-	"""One Error Log per skipped date, the first time a real run skips it (the next week's
-	run covers the same date again)."""
+	"""One Error Log per skipped date, the first time a real run skips it (the next run's
+	catch-up covers the same date again)."""
 	for date, outage in sorted(outages.items()):
 		if is_outage_logged(date):
 			continue
@@ -559,7 +680,7 @@ def process_absence(
 		leave = create_deduction(absence, row.leave_type)
 		row.leave_application = leave.name
 		row.status = DEDUCTED
-		log = write_log(
+		write_log(
 			absence,
 			DEDUCTED,
 			reason=row.reason,
@@ -580,16 +701,7 @@ def process_absence(
 		write_log(absence, ERROR, reason=row.reason, leave_type=row.leave_type, error=frappe.get_traceback())
 		return row
 
-	# The deduction stands even if the email cannot be sent.
-	if settings.notify_employee:
-		try:
-			row.notification = notify_employee(absence, leave, row, settings)
-		except Exception as e:
-			frappe.log_error(title=f"Absent AL deduction email failed: {absence.employee}")
-			row.notification = _("Email failed: {0}").format(e)
-	else:
-		row.notification = _("Not sent: employee notification is switched off.")
-	log.db_set("notification", row.notification)
+	# The employee is emailed once for all their days, after the run (notify_employees).
 	return row
 
 
@@ -712,19 +824,29 @@ def get_excuse(employee: str, date, settings=None, shift: str | None = None) -> 
 
 
 def has_pending_attendance_request(employee: str, date) -> bool:
-	"""A draft Attendance Request covering `date`, unless a workflow has already taken it to
-	a final state (one with no way out, such as Rejected)."""
+	"""A draft Attendance Request covering `date` that is still waiting for a decision: there
+	is no active workflow, or its workflow state is empty, or the state has a way out (an
+	outgoing transition). A draft in a state with no way out, such as Rejected, is decided.
+
+	An empty state counts as pending: a request created before the workflow existed, or
+	through the API, has none, and a NOT IN filter alone would silently drop it."""
 	filters = {"employee": employee, "docstatus": 0, "from_date": ["<=", date], "to_date": [">=", date]}
-	field, final_states = get_attendance_request_final_states()
-	if final_states:
-		filters[field] = ["not in", final_states]
-	return bool(frappe.db.exists("Attendance Request", filters))
+	field, pending_states = get_attendance_request_pending_states()
+	if field is None:
+		return bool(frappe.db.exists("Attendance Request", filters))
+	or_filters = [[field, "is", "not set"]]
+	if pending_states:
+		or_filters.append([field, "in", pending_states])
+	return bool(
+		frappe.get_all("Attendance Request", filters=filters, or_filters=or_filters, limit=1, pluck="name")
+	)
 
 
-def get_attendance_request_final_states() -> tuple[str | None, list[str]]:
-	"""(state field, final states) of the active Attendance Request workflow, else (None, [])."""
-	if "ald_request_final_states" not in frappe.local.flags:
-		frappe.local.flags.ald_request_final_states = (None, [])
+def get_attendance_request_pending_states() -> tuple[str | None, list[str]]:
+	"""(state field, states with an outgoing transition) of the active Attendance Request
+	workflow, else (None, []) when there is none."""
+	if "ald_request_pending_states" not in frappe.local.flags:
+		frappe.local.flags.ald_request_pending_states = (None, [])
 		workflow = frappe.db.get_value(
 			"Workflow",
 			{"document_type": "Attendance Request", "is_active": 1},
@@ -732,17 +854,11 @@ def get_attendance_request_final_states() -> tuple[str | None, list[str]]:
 			as_dict=True,
 		)
 		if workflow and frappe.get_meta("Attendance Request").has_field(workflow.workflow_state_field):
-			states = frappe.get_all(
-				"Workflow Document State", filters={"parent": workflow.name}, pluck="state"
+			left_from = frappe.get_all(
+				"Workflow Transition", filters={"parent": workflow.name}, pluck="state", distinct=True
 			)
-			left_from = set(
-				frappe.get_all("Workflow Transition", filters={"parent": workflow.name}, pluck="state")
-			)
-			frappe.local.flags.ald_request_final_states = (
-				workflow.workflow_state_field,
-				[state for state in states if state not in left_from],
-			)
-	return frappe.local.flags.ald_request_final_states
+			frappe.local.flags.ald_request_pending_states = (workflow.workflow_state_field, sorted(left_from))
+	return frappe.local.flags.ald_request_pending_states
 
 
 def has_gate_pass_workflow() -> bool:
@@ -869,47 +985,120 @@ def create_deduction(absence, leave_type: str = LEAVE_TYPE):
 	return doc
 
 
-def notify_employee(absence, leave, row, settings) -> str:
+def notify_employees(rows: list, settings, period_start, period_end):
+	"""One email per employee listing every day deducted for them in this run. The
+	deductions stand even if an email cannot be sent; each day's log row records what
+	happened to its email."""
+	by_employee = {}
+	for row in rows:
+		if row.status == DEDUCTED:
+			by_employee.setdefault(row.employee, []).append(row)
+
+	for employee, employee_rows in by_employee.items():
+		if not settings.notify_employee:
+			note = _("Not sent: employee notification is switched off.")
+		else:
+			try:
+				note = notify_employee(employee, employee_rows, settings, period_start, period_end)
+			except Exception as e:
+				frappe.log_error(title=f"Absent AL deduction email failed: {employee}")
+				note = _("Email failed: {0}").format(e)
+		for row in employee_rows:
+			row.notification = note
+			frappe.db.set_value(LOG, make_name(row.employee, row.absence_date), "notification", note)
+
+
+def notify_employee(employee: str, rows: list, settings, period_start, period_end) -> str:
+	"""Email one employee about all their deducted days, the leave approver(s) copied."""
 	from hrms.utils import get_employee_email
 
-	recipient = get_employee_email(absence.employee)
+	leave_applications = [row.leave_application for row in rows]
+	recipient = get_employee_email(employee)
 	if not recipient:
 		note = _("Deduction email not sent: employee has no email address.")
-		leave.add_comment("Info", note)
+		comment(leave_applications, note)
 		return note
 
+	deduction_leave_type = settings.leave_type or LEAVE_TYPE
 	subject, message = render(
 		EMPLOYEE_TEMPLATE,
 		{
-			"employee": absence.employee,
-			"employee_name": absence.employee_name,
-			"absence_date": formatdate(absence.attendance_date),
-			"reason": _(NO_EXCUSE),
-			"leave_type": row.leave_type,
-			"deduction_leave_type": settings.leave_type or LEAVE_TYPE,
-			"is_lwp": row.action == ACTION_LWP,
-			"balance_after": flt(row.balance_after, 2),
-			"leave_application": leave.name,
+			"employee": employee,
+			"employee_name": rows[0].employee_name,
+			"company": frappe.db.get_value("Employee", employee, "company"),
+			"period_start": formatdate(period_start),
+			"period_end": formatdate(period_end),
+			"days": len(rows),
+			"rows": [
+				{
+					"date": formatdate(row.absence_date),
+					"weekday": _(getdate(row.absence_date).strftime("%a")),
+					"leave_type": row.leave_type,
+					"is_lwp": row.action == ACTION_LWP,
+					"balance_after": flt(row.balance_after, 2),
+				}
+				for row in rows
+			],
+			"has_lwp": any(row.action == ACTION_LWP for row in rows),
+			"deduction_leave_type": deduction_leave_type,
+			"final_balance": get_current_balance(employee, deduction_leave_type),
+			"leave_applications": leave_applications,
 		},
 	)
 	# TSH parity: the leave approver is copied in when there is one.
-	cc = [leave.leave_approver] if leave.leave_approver and leave.leave_approver != recipient else []
+	approvers = frappe.get_all(
+		"Leave Application",
+		filters={"name": ("in", leave_applications), "leave_approver": ("is", "set")},
+		pluck="leave_approver",
+		distinct=True,
+	)
+	cc = [a for a in approvers if a != recipient]
 	frappe.sendmail(
 		recipients=[recipient],
 		cc=cc,
 		subject=subject,
 		message=message,
-		reference_doctype="Leave Application",
-		reference_name=leave.name,
+		reference_doctype="Employee",
+		reference_name=employee,
 	)
 	note = _("Deduction email sent to {0}.").format(", ".join([recipient, *cc]))
-	leave.add_comment("Info", note)
+	comment(leave_applications, note)
 	return note
 
 
-def send_hr_summary(rows: list, from_date, to_date, outages: dict | None = None):
-	"""One email to HR Managers listing the Flagged and Error days of a run."""
-	if not rows:
+def get_current_balance(employee: str, leave_type: str) -> float:
+	"""The employee's balance today, every booked deduction included."""
+	return flt(
+		get_leave_balance_on(
+			employee,
+			leave_type,
+			today(),
+			today(),
+			consider_all_leaves_in_the_allocation_period=True,
+			for_consumption=True,
+		).get("leave_balance_for_consumption"),
+		2,
+	)
+
+
+def comment(leave_applications: list, note: str):
+	for name in leave_applications:
+		frappe.get_doc("Leave Application", name).add_comment("Info", note)
+
+
+def send_hr_summary(
+	rows: list,
+	from_date,
+	to_date,
+	outages: dict | None = None,
+	no_attendance: list | None = None,
+	period_start=None,
+	period_end=None,
+):
+	"""One email to HR Managers per run: the Flagged and Error days, outage dates and the
+	working days with no attendance marked. Nothing to report, no email."""
+	no_attendance = no_attendance or []
+	if not (rows or outages or no_attendance):
 		return
 
 	from frappe.utils.user import get_users_with_role
@@ -918,7 +1107,8 @@ def send_hr_summary(rows: list, from_date, to_date, outages: dict | None = None)
 	if not recipients:
 		frappe.log_error(
 			title="Absent AL deduction: no HR Manager to send the summary to",
-			message=f"{len(rows)} flagged/failed day(s) from {from_date} to {to_date}",
+			message=f"{len(rows)} flagged/failed day(s), {len(no_attendance)} with no attendance, "
+			f"from {from_date} to {to_date}",
 		)
 		return
 
@@ -927,16 +1117,17 @@ def send_hr_summary(rows: list, from_date, to_date, outages: dict | None = None)
 		{
 			"from_date": formatdate(from_date),
 			"to_date": formatdate(to_date),
-			# The template's sentence reads "N of M eligible employees Absent", so only the
-			# Absent kind goes there; a "no attendance" outage is explained in each Flagged
-			# row's reason and in the Error Log.
+			"period_start": formatdate(period_start or from_date),
+			"period_end": formatdate(period_end or to_date),
 			"outages": [
-				{"date": formatdate(date), "absent": o.absent, "eligible": o.working}
+				{"date": formatdate(date), "description": describe_outage(o, sentence=True)}
 				for date, o in sorted((outages or {}).items())
-				if OUTAGE_ABSENT in o.reasons
 			],
 			"rows": [
 				{**r, "absence_date": formatdate(r.absence_date), "reason": r.reason or ""} for r in rows
+			],
+			"no_attendance": [
+				{**r, "date": formatdate(r.date), "reason": _(r.reason)} for r in no_attendance
 			],
 		},
 	)

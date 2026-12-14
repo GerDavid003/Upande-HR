@@ -17,11 +17,13 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, date_diff, getdate, today
+from frappe.utils import add_days, add_months, date_diff, getdate, today
 
 from upande_hr.attendance import absent_deduction as ad
 from upande_hr.attendance.absence_email_templates import TEMPLATES
 from upande_hr.attendance.absence_settings import (
+	CATCH_UP_DAYS,
+	CUTOFF_DAY,
 	ENABLED,
 	EXEMPT,
 	GRADES,
@@ -30,6 +32,7 @@ from upande_hr.attendance.absence_settings import (
 	LWP_LEAVE_TYPE,
 	NOTIFY,
 	ON_INSUFFICIENT,
+	PREVIEW_DAY,
 	SKIP_AND_FLAG,
 	START_DATE,
 	validate_hr_settings,
@@ -47,8 +50,14 @@ MONDAY = add_days(getdate(today()), -getdate(today()).weekday() - 28)
 TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = (add_days(MONDAY, i) for i in range(1, 7))
 HOLIDAY = THURSDAY
 START = add_days(MONDAY, -60)
-# Covers every window the tests run, the Friday preview's and the next weeks' runs included.
-PRESENT_FROM, PRESENT_TO = add_days(MONDAY, -21), add_days(SUNDAY, 14)
+# The cut-off day the scheduled-run tests use: a date every month has, from the Tuesday after
+# SUNDAY, so the period closing on it (a month back to CUT - 1) covers the whole test week and
+# its last day is a weekday (a site's own Holiday List Assignments may make Sunday a holiday).
+CUT = next(d for d in (add_days(SUNDAY, i) for i in range(2, 6)) if d.day <= 28)
+CUTOFF = CUT.day
+# Covers every window the tests run: the period closing on CUT from its Catch-up Days on,
+# and the preview's.
+PRESENT_FROM, PRESENT_TO = add_days(MONDAY, -45), add_days(SUNDAY, 14)
 
 
 class TestAbsentDeduction(IntegrationTestCase):
@@ -56,7 +65,7 @@ class TestAbsentDeduction(IntegrationTestCase):
 		frappe.db.savepoint("ald_test")
 		frappe.set_user("Administrator")
 		frappe.local.flags.pop("has_gate_pass", None)
-		frappe.local.flags.pop("ald_request_final_states", None)
+		frappe.local.flags.pop("ald_request_pending_states", None)
 		self.company = frappe.db.get_value("Company", {}, "name", order_by="creation")
 		make_masters(self.company)
 		configure(
@@ -67,9 +76,14 @@ class TestAbsentDeduction(IntegrationTestCase):
 				ON_INSUFFICIENT: SKIP_AND_FLAG,
 				LWP_LEAVE_TYPE: LWP,
 				NOTIFY: 1,
+				CUTOFF_DAY: CUTOFF,
+				PREVIEW_DAY: 0,
+				CATCH_UP_DAYS: 7,
 			},
 			grades=[GRADE],
 		)
+		for key in (ad.LAST_RUN_KEY, ad.LAST_PREVIEW_KEY):
+			frappe.defaults.clear_default(key, parent="__default")
 		self.hr_manager = make_hr_manager()
 		self.hr_manager_doc = frappe.get_doc("User", self.hr_manager)
 		self.employee = make_employee(self.company, GRADE, "Full")
@@ -98,8 +112,10 @@ class TestAbsentDeduction(IntegrationTestCase):
 
 	def tearDown(self):
 		frappe.db.rollback(save_point="ald_test")
+		# The rollback restores tabDefaultValue but not its cache.
+		frappe.defaults._clear_cache("__default")
 		frappe.local.flags.pop("has_gate_pass", None)
-		frappe.local.flags.pop("ald_request_final_states", None)
+		frappe.local.flags.pop("ald_request_pending_states", None)
 
 	def run_week(self, dry_run=0, **kw):
 		return ad._run(MONDAY, SUNDAY, dry_run=dry_run, **kw)
@@ -116,13 +132,13 @@ class TestAbsentDeduction(IntegrationTestCase):
 	def test_checkbox_off_is_a_noop(self):
 		mark_absent(self.employee, TUESDAY)
 		frappe.db.set_single_value("HR Settings", ENABLED, 0)
-		with patch.object(ad, "deduct_recent_absences") as deduct:
-			ad.run_weekly()
+		with patch.object(ad, "deduct_closed_period") as deduct:
+			ad.run_daily(CUT)
 		deduct.assert_not_called()
 
 		frappe.db.set_single_value("HR Settings", ENABLED, 1)
-		with patch.object(ad, "deduct_recent_absences") as deduct:
-			ad.run_weekly()
+		with patch.object(ad, "deduct_closed_period") as deduct:
+			ad.run_daily(CUT)
 		deduct.assert_called_once()
 
 	def test_enabling_requires_start_date(self):
@@ -298,21 +314,46 @@ class TestAbsentDeduction(IntegrationTestCase):
 			reason="Work From Home",
 			docstatus=0,
 		)
-		# Stand-in for an active workflow whose final (no way out) states hold this draft.
-		# A real Workflow adds a column, i.e. DDL, which would commit the test transaction.
-		with patch.object(
-			ad, "get_attendance_request_final_states", return_value=("reason", ["Work From Home"])
-		):
+		# Stand-in for an active workflow whose state field is "reason": "Work From Home" has
+		# no way out (decided), "On Duty" has. A real Workflow adds a column, i.e. DDL, which
+		# would commit the test transaction.
+		with patch.object(ad, "get_attendance_request_pending_states", return_value=("reason", ["On Duty"])):
 			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
 		self.assertEqual(row.action, ad.ACTION_DEDUCT)
-		with patch.object(ad, "get_attendance_request_final_states", return_value=("reason", ["On Duty"])):
+		with patch.object(
+			ad, "get_attendance_request_pending_states", return_value=("reason", ["Work From Home"])
+		):
 			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
 		self.assertEqual((row.action, row.reason), (ad.ACTION_EXCUSED, "Attendance Request"))
+
+	def test_attendance_request_with_an_empty_workflow_state_is_pending(self):
+		mark_absent(self.employee, TUESDAY)
+		raw_insert(
+			"Attendance Request",
+			employee=self.employee,
+			company=self.company,
+			from_date=TUESDAY,
+			to_date=TUESDAY,
+			reason="On Duty",
+			docstatus=0,
+		)
+		# "explanation" stands in for the state field: NULL here, then empty.
+		for value in (None, ""):
+			frappe.db.set_value("Attendance Request", {"employee": self.employee}, "explanation", value)
+			with patch.object(
+				ad, "get_attendance_request_pending_states", return_value=("explanation", ["Draft"])
+			):
+				[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
+			self.assertEqual((row.action, row.reason), (ad.ACTION_EXCUSED, "Attendance Request"), value)
+		# Even when no state has a way out at all.
+		with patch.object(ad, "get_attendance_request_pending_states", return_value=("explanation", [])):
+			[row] = self.rows_for(self.run_week(dry_run=1), self.employee, TUESDAY)
+		self.assertEqual(row.action, ad.ACTION_EXCUSED)
 
 	def test_no_workflow_means_every_draft_is_pending(self):
 		if frappe.db.exists("Workflow", {"document_type": "Attendance Request", "is_active": 1}):
 			self.skipTest("This site has an Attendance Request workflow")
-		self.assertEqual(ad.get_attendance_request_final_states(), (None, []))
+		self.assertEqual(ad.get_attendance_request_pending_states(), (None, []))
 
 	def test_approved_leave_excluded(self):
 		mark_absent(self.employee, TUESDAY)
@@ -401,10 +442,13 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Attendance", attendance, "status"), "On Leave")
 
 		[mail] = self.sent
-		self.assertIn(f"a working day with {ad.NO_EXCUSE}.", mail["message"])
-		self.assertIn("1 full day", mail["message"])
-		self.assertIn("<b>4.0</b>", mail["message"])
+		self.assertIn("Leave Deducted", mail["message"])
+		self.assertIn("no approved leave, attendance request or gate pass on record", mail["message"])
+		self.assertIn(">4.0</td>", mail["message"])  # balance after, in the day's row
 		self.assertIn("contact HR", mail["message"])
+		self.assertIn(leave.name, mail["message"])
+		self.assertIn(f"Human Resources &middot; {self.company}", mail["message"])
+		self.assertEqual((mail["reference_doctype"], mail["reference_name"]), ("Employee", self.employee))
 		self.assertIn("Deduction email sent", log.notification)
 
 	def test_only_absent_is_deducted(self):
@@ -503,7 +547,7 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.assertIn("negative balance", tue.reason)
 		self.assertEqual(frappe.db.get_value("Leave Application", tue.leave_application, "leave_type"), AL)
 		# The balance (negative) is in the employee's email; nothing goes to HR.
-		self.assertIn("<b>-1.5</b>", self.sent[-1]["message"])
+		self.assertIn(">-1.5</td>", self.sent[-1]["message"])
 		self.assertTrue(all("need attention" not in m["subject"] for m in self.sent))
 
 	def test_lwp_setting_wins_over_negative_balance(self):
@@ -632,77 +676,307 @@ class TestAbsentDeduction(IntegrationTestCase):
 			)
 		)
 
-	def test_sunday_2359_run_covers_monday_to_sunday(self):
-		for day in (MONDAY, SUNDAY):
-			mark_absent(self.employee, day)
-		self.assertEqual(ad.get_catch_up_window(f"{SUNDAY} 23:59:00")[1], SUNDAY)
-		ad.deduct_recent_absences(now=f"{SUNDAY} 23:59:00")
-		self.assertEqual(self.deducted_dates(), [MONDAY, SUNDAY])
+	def scheduled(self, as_of=CUT):
+		return ad.deduct_closed_period(as_of)
 
-	def test_monday_midnight_run_covers_the_week_just_ended(self):
-		# Altura, 23 Nov 2026: the 23:59 Sunday job started at Monday 00:00:04.
-		next_monday = add_days(MONDAY, 7)
-		for day in (MONDAY, TUESDAY, SUNDAY, next_monday):
+	def test_cutoff_run_covers_the_closed_period(self):
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		for day in (MONDAY, FRIDAY, add_days(CUT, -1)):
 			mark_absent(self.employee, day)
-		self.assertEqual(ad.get_catch_up_window(f"{next_monday} 00:00:04")[1], SUNDAY)
-		ad.deduct_recent_absences(now=f"{next_monday} 00:00:04")
-		self.assertEqual(self.deducted_dates(), [MONDAY, TUESDAY, SUNDAY])
+		mark_absent(self.employee, CUT)  # the cut-off day itself is the next period's
+		summary = self.scheduled()
+		self.assertEqual(self.deducted_dates(), [MONDAY, FRIDAY, add_days(CUT, -1)])
+		self.assertEqual(summary["period"], f"{add_months(CUT, -1)} to {add_days(CUT, -1)}")
+		self.assertEqual(getdate(frappe.db.get_default(ad.LAST_RUN_KEY)), add_days(CUT, -1))
 
-	def test_missed_week_is_picked_up_on_the_next_run(self):
-		mark_absent(self.employee, TUESDAY)
-		# No run for that week at all; the following week's run (a Monday start) finds it.
-		ad.deduct_recent_absences(now=f"{add_days(MONDAY, 14)} 00:00:04")
-		self.assertEqual(self.deducted_dates(), [TUESDAY])
+	def test_catch_up_deducts_an_absence_marked_after_the_run(self):
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		last_day = add_days(CUT, -1)
+		# At 01:00 on the cut-off day HRMS has not marked the last day's no-show yet.
+		unmark(self.employee, last_day)
+		self.scheduled()
+		self.assertEqual(self.deducted_dates(), [])
+		# Marked Absent that evening; the next cut-off run re-checks Catch-up Days back.
+		mark_absent(self.employee, last_day)
+		self.scheduled(add_months(CUT, 1))
+		self.assertEqual(self.deducted_dates(), [last_day])
+
+	def test_catch_up_days_zero_does_not_look_back(self):
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		frappe.db.set_single_value("HR Settings", CATCH_UP_DAYS, 0)
+		self.scheduled()
+		mark_absent(self.employee, add_days(CUT, -1))
+		self.scheduled(add_months(CUT, 1))
+		self.assertEqual(self.deducted_dates(), [])
 
 	def test_scheduled_rerun_deducts_nothing_twice(self):
-		mark_absent(self.employee, TUESDAY)
-		ad.deduct_recent_absences(now=f"{SUNDAY} 23:59:00")
-		# The next week's run covers the same days again.
-		summary = ad.deduct_recent_absences(now=f"{add_days(SUNDAY, 7)} 23:59:00")
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		mark_absent(self.employee, FRIDAY)  # inside the next period's catch-up days
+		self.scheduled()
+		self.assertEqual(len(self.sent), 1)
+		summary = self.scheduled(add_months(CUT, 1))
 		self.assertEqual(summary["deducted"], [])
-		self.assertEqual(self.deducted_dates(), [TUESDAY])
+		self.assertEqual(self.deducted_dates(), [FRIDAY])
 		self.assertEqual(frappe.db.count(ad.LOG, {"employee": self.employee}), 1)
+		self.assertFalse([m for m in self.sent if m.get("reference_name") == self.employee][1:])
 
 	def test_scheduled_run_never_before_start_date(self):
 		mark_absent(self.employee, MONDAY)
 		mark_absent(self.employee, FRIDAY)
 		frappe.db.set_single_value("HR Settings", START_DATE, WEDNESDAY)
-		self.assertEqual(ad.get_catch_up_window(f"{SUNDAY} 23:59:00", WEDNESDAY)[0], WEDNESDAY)
-		ad.deduct_recent_absences(now=f"{SUNDAY} 23:59:00")
+		self.scheduled()
 		self.assertEqual(self.deducted_dates(), [FRIDAY])
 		self.assertFalse(frappe.db.exists(ad.LOG, {"employee": self.employee, "absence_date": MONDAY}))
 
-	def test_scheduled_run_with_start_date_in_the_future_does_nothing(self):
+	def test_scheduled_run_with_start_date_after_the_period_does_nothing(self):
 		mark_absent(self.employee, TUESDAY)
-		frappe.db.set_single_value("HR Settings", START_DATE, add_days(SUNDAY, 1))
-		self.assertIsNone(ad.deduct_recent_absences(now=f"{SUNDAY} 23:59:00"))
+		frappe.db.set_single_value("HR Settings", START_DATE, CUT)
+		self.assertIsNone(self.scheduled())
 		self.assertEqual(self.deducted_dates(), [])
-
-	def test_scheduled_run_window_is_two_weeks_back(self):
-		self.assertEqual(
-			ad.get_catch_up_window(f"{add_days(MONDAY, 14)} 00:00:04"),
-			(MONDAY, add_days(MONDAY, 13)),
-		)
-		self.assertEqual(
-			ad.get_catch_up_window(f"{add_days(MONDAY, 14)} 22:59:59"), (MONDAY, add_days(MONDAY, 13))
-		)
-		self.assertEqual(
-			ad.get_catch_up_window(f"{add_days(MONDAY, 14)} 23:00:00"), (MONDAY, add_days(MONDAY, 14))
-		)
+		# Not recorded as run: nothing was due.
+		self.assertIsNone(frappe.db.get_default(ad.LAST_RUN_KEY))
 
 	def test_scheduled_run_does_not_reflag_a_flagged_day(self):
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
 		no_hla = make_employee(self.company, GRADE, "No HLA", hla=False)
-		mark_absent(no_hla, TUESDAY)
-		ad.deduct_recent_absences(now=f"{SUNDAY} 23:59:00")
+		mark_absent(no_hla, FRIDAY)
+		self.scheduled()
 		self.assertEqual(frappe.db.get_value(ad.LOG, {"employee": no_hla}, "status"), ad.FLAGGED)
-		self.assertEqual(len(self.sent), 1)
+		self.assertEqual(len(self.sent), 1)  # the HR summary
 
-		summary = ad.deduct_recent_absences(now=f"{add_days(SUNDAY, 7)} 23:59:00")
+		summary = self.scheduled(add_months(CUT, 1))
 		self.assertEqual(summary["flagged"], [])
-		self.assertEqual(len(self.sent), 1)
 		# An explicit run by HR still re-checks it.
 		[row] = self.rows_for(self.run_week(), no_hla)
 		self.assertEqual(row.action, ad.ACTION_FLAG)
+
+	# --- period maths ---------------------------------------------------------------
+
+	def test_period_for_cutoff_25(self):
+		closed = ad.get_closed_period
+		self.assertEqual(closed("2027-01-25", 25), (getdate("2026-12-25"), getdate("2027-01-24")))
+		self.assertEqual(closed("2027-03-25", 25), (getdate("2027-02-25"), getdate("2027-03-24")))
+		# Across the year end, and in February.
+		self.assertEqual(closed("2026-12-25", 25), (getdate("2026-11-25"), getdate("2026-12-24")))
+		self.assertEqual(closed("2028-02-25", 25), (getdate("2028-01-25"), getdate("2028-02-24")))
+		# On a later day it is still the period that closed on the last cut-off day.
+		self.assertEqual(closed("2027-01-31", 25), (getdate("2026-12-25"), getdate("2027-01-24")))
+		self.assertEqual(closed("2027-02-24", 25), (getdate("2026-12-25"), getdate("2027-01-24")))
+		# The open period a date falls in.
+		self.assertEqual(ad.get_period("2027-01-19", 25), (getdate("2026-12-25"), getdate("2027-01-24")))
+		self.assertEqual(ad.get_period("2027-01-25", 25), (getdate("2027-01-25"), getdate("2027-02-24")))
+
+	def test_period_for_other_cutoff_days(self):
+		closed = ad.get_closed_period
+		# Cut-off 1: the calendar month just ended.
+		self.assertEqual(closed("2027-01-01", 1), (getdate("2026-12-01"), getdate("2026-12-31")))
+		self.assertEqual(closed("2027-03-01", 1), (getdate("2027-02-01"), getdate("2027-02-28")))
+		self.assertEqual(closed("2028-03-01", 1), (getdate("2028-02-01"), getdate("2028-02-29")))
+		# Cut-off 28.
+		self.assertEqual(closed("2027-01-28", 28), (getdate("2026-12-28"), getdate("2027-01-27")))
+		self.assertEqual(closed("2027-03-28", 28), (getdate("2027-02-28"), getdate("2027-03-27")))
+		self.assertEqual(closed("2027-03-31", 28), (getdate("2027-02-28"), getdate("2027-03-27")))
+
+	def test_window_starts_catch_up_days_before_the_period_never_before_deduct_from(self):
+		settings = frappe._dict(catch_up_days=7, start_date=None)
+		self.assertEqual(ad.get_window_start("2026-12-25", settings), getdate("2026-12-18"))
+		settings.start_date = getdate("2026-12-01")
+		self.assertEqual(ad.get_window_start("2026-11-25", settings), getdate("2026-12-01"))
+		settings.catch_up_days = 0
+		self.assertEqual(ad.get_window_start("2026-12-25", settings), getdate("2026-12-25"))
+
+	def test_preview_date_inside_the_period(self):
+		self.assertEqual(ad.get_preview_date("2026-12-25", 20), getdate("2027-01-20"))
+		self.assertEqual(ad.get_preview_date("2027-01-05", 20), getdate("2027-01-20"))
+		self.assertEqual(ad.get_preview_date("2027-01-01", 20), getdate("2027-01-20"))
+
+	# --- daily job ------------------------------------------------------------------
+
+	def daily(self, as_of, cutoff=25, preview=20):
+		frappe.db.set_single_value("HR Settings", CUTOFF_DAY, cutoff)
+		frappe.db.set_single_value("HR Settings", PREVIEW_DAY, preview)
+		deduct = patch.object(ad, "deduct_closed_period")
+		create = patch("upande_hr.attendance.deduction_preview.create_preview")
+		with deduct as d, create as c:
+			ad.run_daily(as_of)
+			return d, c
+
+	def mark_done(self, run=None, preview=None):
+		if run:
+			frappe.db.set_default(ad.LAST_RUN_KEY, run)
+		if preview:
+			frappe.db.set_default(ad.LAST_PREVIEW_KEY, preview)
+
+	def test_daily_job_deducts_on_the_cutoff_day_only_once(self):
+		self.mark_done(run="2026-12-24", preview="2027-01-24")
+		deduct, create = self.daily("2027-01-25")
+		deduct.assert_called_once()
+		self.assertEqual(getdate(deduct.call_args.args[0]), getdate("2027-01-25"))
+		create.assert_not_called()
+
+		# deduct_closed_period records the period; the next day nothing is due.
+		self.mark_done(run="2027-01-24")
+		deduct, create = self.daily("2027-01-26")
+		deduct.assert_not_called()
+		create.assert_not_called()
+
+	def test_daily_job_does_nothing_on_other_days(self):
+		self.mark_done(run="2027-01-24", preview="2027-02-24")
+		for day in ("2027-01-26", "2027-02-01", "2027-02-19", "2027-02-20", "2027-02-24"):
+			deduct, create = self.daily(day)
+			deduct.assert_not_called()
+			create.assert_not_called()
+
+	def test_daily_job_previews_on_the_preview_day(self):
+		self.mark_done(run="2027-01-24", preview="2027-01-24")
+		deduct, create = self.daily("2027-02-19")
+		create.assert_not_called()
+		deduct, create = self.daily("2027-02-20")
+		deduct.assert_not_called()
+		create.assert_called_once_with(getdate("2027-02-20"))
+		self.assertEqual(getdate(frappe.db.get_default(ad.LAST_PREVIEW_KEY)), getdate("2027-02-24"))
+		deduct, create = self.daily("2027-02-21")
+		create.assert_not_called()
+
+	def test_missed_preview_is_made_until_the_cutoff_day(self):
+		self.mark_done(run="2027-01-24", preview="2027-01-24")
+		_deduct, create = self.daily("2027-02-22")
+		create.assert_called_once_with(getdate("2027-02-22"))
+
+		# Missed until the cut-off day: no preview of the closed period, only the run.
+		self.mark_done(preview="2027-01-24")
+		deduct, create = self.daily("2027-02-25")
+		create.assert_not_called()
+		deduct.assert_called_once()
+
+	def test_missed_cutoff_day_runs_the_next_day(self):
+		self.mark_done(run="2026-12-24", preview="2027-01-24")
+		deduct, _create = self.daily("2027-01-27")
+		deduct.assert_called_once()
+
+	def test_preview_day_zero_disables_the_preview(self):
+		self.mark_done(run="2027-01-24")
+		_deduct, create = self.daily("2027-02-20", preview=0)
+		create.assert_not_called()
+
+	def test_daily_job_end_to_end_records_the_period(self):
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		mark_absent(self.employee, TUESDAY)
+		ad.run_daily(CUT)
+		self.assertEqual(self.deducted_dates(), [TUESDAY])
+		self.assertEqual(getdate(frappe.db.get_default(ad.LAST_RUN_KEY)), add_days(CUT, -1))
+		ad.run_daily(add_days(CUT, 1))  # nothing due
+		self.assertEqual(self.deducted_dates(), [TUESDAY])
+
+	# --- emails ---------------------------------------------------------------------
+
+	def test_one_email_per_employee_with_every_day(self):
+		self.hr_manager_doc.add_roles("Leave Approver")
+		frappe.db.set_value("Employee", self.employee, "leave_approver", self.hr_manager)
+		other = make_employee(self.company, GRADE, "Other")
+		allocate(other, AL, 3)
+		for day in (MONDAY, TUESDAY, FRIDAY):
+			mark_absent(self.employee, day)
+		mark_absent(other, WEDNESDAY)
+		no_hla = make_employee(self.company, GRADE, "No HLA", hla=False)
+		mark_absent(no_hla, TUESDAY)  # flagged: goes to HR
+
+		result = self.run_week()
+		mine = [m for m in self.sent if m.get("reference_name") == self.employee]
+		theirs = [m for m in self.sent if m.get("reference_name") == other]
+		hr = [m for m in self.sent if self.hr_manager in m["recipients"]]
+		self.assertEqual((len(mine), len(theirs), len(hr), len(self.sent)), (1, 1, 1, 3))
+
+		[mail] = mine
+		self.assertEqual(mail["cc"], [self.hr_manager])
+		self.assertIn("3 absent day(s)", mail["subject"])
+		for row in self.rows_for(result, self.employee):
+			self.assertIn(frappe.utils.formatdate(row.absence_date), mail["message"])
+			self.assertIn(row.leave_application, mail["message"])
+		for balance in (4.0, 3.0, 2.0):
+			self.assertIn(f">{balance}</td>", mail["message"])
+		self.assertIn("can reverse", mail["message"])
+		# Each day's log says the one email went.
+		self.assertEqual(
+			{n for n in frappe.get_all(ad.LOG, filters={"employee": self.employee}, pluck="notification")},
+			{f"Deduction email sent to {mail['recipients'][0]}, {self.hr_manager}."},
+		)
+
+	def test_email_marks_lwp_days(self):
+		frappe.db.set_single_value("HR Settings", ON_INSUFFICIENT, LEAVE_WITHOUT_PAY)
+		poor = make_employee(self.company, GRADE, "Poor")
+		allocate(poor, AL, 1)
+		for day in (MONDAY, TUESDAY):
+			mark_absent(poor, day)
+		self.run_week()
+		[mail] = [m for m in self.sent if m.get("reference_name") == poor]
+		self.assertIn(AL, mail["message"])
+		self.assertIn(LWP, mail["message"])
+		self.assertIn("(unpaid)", mail["message"])
+		self.assertIn("reduce your pay", mail["message"])
+
+	def test_hr_summary_lists_flagged_and_no_attendance_once(self):
+		no_hla = make_employee(self.company, GRADE, "No HLA", hla=False)
+		mark_absent(no_hla, TUESDAY)
+		unmark(self.bystanders[0], WEDNESDAY)
+		self.run_week()
+		[hr] = [m for m in self.sent if self.hr_manager in m["recipients"]]
+		self.assertIn("1 day(s) need attention, 1 with no attendance", hr["subject"])
+		self.assertIn(no_hla, hr["message"])
+		self.assertIn(self.bystanders[0], hr["message"])
+		self.assertIn(ad.NO_ATTENDANCE, hr["message"])
+
+	def test_no_hr_summary_when_nothing_needs_hr(self):
+		mark_absent(self.employee, TUESDAY)
+		self.run_week()
+		self.assertFalse([m for m in self.sent if self.hr_manager in m["recipients"]])
+
+	# --- settings validation --------------------------------------------------------
+
+	def test_schedule_settings_validation(self):
+		settings = frappe.get_doc("HR Settings")
+		settings.set(ENABLED, 0)  # checked even with the deduction switched off
+		for fieldname, bad in (
+			(CUTOFF_DAY, 0),
+			(CUTOFF_DAY, 29),
+			(CUTOFF_DAY, 31),
+			(PREVIEW_DAY, 29),
+			(PREVIEW_DAY, -1),
+			(CATCH_UP_DAYS, 32),
+			(CATCH_UP_DAYS, -1),
+		):
+			doc = frappe.copy_doc(settings)
+			doc.update({CUTOFF_DAY: 25, PREVIEW_DAY: 20, CATCH_UP_DAYS: 7, fieldname: bad})
+			with self.assertRaises(frappe.ValidationError, msg=f"{fieldname}={bad}"):
+				validate_hr_settings(doc)
+
+		settings.update({CUTOFF_DAY: 25, PREVIEW_DAY: 25, CATCH_UP_DAYS: 7})
+		with self.assertRaises(frappe.ValidationError):
+			validate_hr_settings(settings)
+
+		for cutoff, preview, catch_up in ((25, 20, 7), (1, 0, 0), (28, 27, 31), (5, 20, 3)):
+			settings.update({CUTOFF_DAY: cutoff, PREVIEW_DAY: preview, CATCH_UP_DAYS: catch_up})
+			validate_hr_settings(settings)
+
+		# Never stored: the defaults apply.
+		settings.update({CUTOFF_DAY: None, PREVIEW_DAY: None, CATCH_UP_DAYS: None})
+		validate_hr_settings(settings)
+
+	def test_manual_run_with_as_of_covers_the_closed_period(self):
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		mark_absent(self.employee, TUESDAY)
+		result = ad.run_absence_deduction(as_of=str(CUT))  # dry run by default
+		self.assertEqual(
+			(result["period_start"], result["period_end"], result["from_date"], result["to_date"]),
+			(str(add_months(CUT, -1)), str(add_days(CUT, -1)), str(MONDAY), str(add_days(CUT, -1))),
+		)
+		[row] = self.rows_for(result, self.employee)
+		self.assertEqual(row.action, ad.ACTION_DEDUCT)
+		self.assertEqual(self.deducted_dates(), [])
+		# A manual real run does not mark the period as run.
+		ad.run_absence_deduction(as_of=str(CUT), dry_run=0)
+		self.assertEqual(self.deducted_dates(), [TUESDAY])
+		self.assertIsNone(frappe.db.get_default(ad.LAST_RUN_KEY))
 
 	# --- outage guard -------------------------------------------------------------
 
@@ -730,8 +1004,8 @@ class TestAbsentDeduction(IntegrationTestCase):
 		self.assertEqual(wed.status, ad.DEDUCTED)
 
 		[summary] = [m for m in self.sent if "need attention" in m["subject"]]
-		self.assertIn("Possible clock-in device or sync failure", summary["message"])
-		self.assertIn("4 of 6 eligible employees Absent", summary["message"])
+		self.assertIn("Possible clock-in device, sync or attendance-marking failure", summary["message"])
+		self.assertIn("4 of the 6 in-scope employees working that day are Absent", summary["message"])
 		self.assertEqual([e["title"] for e in self.outage_errors()], [ad.outage_title(TUESDAY)])
 
 		# A one-employee re-run cannot get round the guard. A date already in the Error Log
@@ -773,6 +1047,44 @@ class TestAbsentDeduction(IntegrationTestCase):
 			{r.employee for r in result["no_attendance"] if r.date == TUESDAY}, set(self.bystanders)
 		)
 		self.assertTrue(other)
+
+	def test_missing_leg_skips_the_last_two_days_of_the_window(self):
+		# Run on the cut-off day with most of the day before not marked yet.
+		frappe.db.set_single_value("HR Settings", START_DATE, MONDAY)
+		last_day = add_days(CUT, -1)
+		mark_absent(self.employee, last_day)
+		for employee in self.bystanders[:3]:
+			unmark(employee, last_day)  # 3 of 5 with nothing marked
+
+		result = ad.run_absence_deduction(as_of=str(CUT), dry_run=0)
+		self.assertNotIn(str(last_day), result["outage_dates"])
+		[row] = self.rows_for(result, self.employee, last_day)
+		self.assertEqual((row.action, row.status), (ad.ACTION_DEDUCT, ad.DEDUCTED))
+		self.assertEqual(
+			{r.employee for r in result["no_attendance"] if r.date == last_day}, set(self.bystanders[:3])
+		)
+		self.assertFalse(frappe.db.exists(ad.LOG, {"absence_date": last_day, "status": ad.FLAGGED}))
+		self.assertEqual(self.outage_errors(), [])
+
+	def test_missing_leg_still_applies_before_the_last_two_days(self):
+		mark_absent(self.employee, TUESDAY)
+		for employee in self.bystanders[:3]:
+			unmark(employee, TUESDAY)
+		# TUESDAY is to_date - 2: checked.
+		dry = ad._run(MONDAY, THURSDAY, dry_run=1)
+		self.assertEqual(dry["outage_dates"], {str(TUESDAY): "3 of 5 with no attendance"})
+		# TUESDAY is to_date - 1, then to_date: not checked for missing Attendance.
+		for to_date in (WEDNESDAY, TUESDAY):
+			dry = ad._run(MONDAY, to_date, dry_run=1)
+			self.assertEqual(dry["outage_dates"], {})
+			[row] = self.rows_for(dry, self.employee, TUESDAY)
+			self.assertEqual(row.action, ad.ACTION_DEDUCT)
+
+	def test_absent_leg_applies_on_the_last_days_too(self):
+		for employee in (self.employee, *self.bystanders[:2]):
+			mark_absent(employee, SATURDAY)  # 3 of 5 Absent on to_date - 1
+		dry = self.run_week(dry_run=1)
+		self.assertEqual(dry["outage_dates"], {str(SATURDAY): "3 of 5 Absent"})
 
 	def test_outage_guard_does_not_count_employees_on_a_holiday(self):
 		# Six more employees with nothing marked on the test holiday, which is on their list:
@@ -878,7 +1190,7 @@ class TestAbsentDeduction(IntegrationTestCase):
 		)
 		[mail] = self.sent
 		self.assertEqual(mail["cc"], [self.hr_manager])
-		self.assertIn("<b>4.0</b>", mail["message"])
+		self.assertIn(">4.0</td>", mail["message"])
 		self.assertIn(
 			self.hr_manager, frappe.db.get_value(ad.LOG, {"employee": self.employee}, "notification")
 		)

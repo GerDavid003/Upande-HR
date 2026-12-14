@@ -1,13 +1,16 @@
 {
  "actions": [],
  "creation": "2026-12-02 00:00:00",
- "description": "Created every Friday morning by the Absent deduction: the absences Sunday's run will deduct unless an Attendance Request or leave is approved first. HR's UI Notifications send it. Never edited after it is created.",
+ "description": "Created on the Preview Day each month by the Absent deduction: the absences the cut-off day's run will deduct unless an Attendance Request or leave is approved first. HR's UI Notifications send it. Never edited after it is created.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "preview_date",
   "deduction_run_date",
   "column_break_dates",
+  "period_start",
+  "period_end",
+  "column_break_window",
   "from_date",
   "to_date",
   "column_break_totals",
@@ -31,7 +34,7 @@
    "fieldtype": "Date",
    "in_list_view": 1,
    "label": "Deduction Run Date",
-   "description": "The Sunday whose run will deduct these days.",
+   "description": "The cut-off day whose run will deduct these days.",
    "read_only": 1,
    "reqd": 1
   },
@@ -40,10 +43,29 @@
    "fieldtype": "Column Break"
   },
   {
+   "fieldname": "period_start",
+   "fieldtype": "Date",
+   "label": "Period Start",
+   "read_only": 1,
+   "description": "First day of the deduction period (a cut-off day)."
+  },
+  {
+   "fieldname": "period_end",
+   "fieldtype": "Date",
+   "label": "Period End",
+   "read_only": 1,
+   "description": "Last day of the deduction period (the day before the run)."
+  },
+  {
+   "fieldname": "column_break_window",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "from_date",
    "fieldtype": "Date",
    "label": "Absences From",
-   "read_only": 1
+   "read_only": 1,
+   "description": "Where the run's window starts: Catch-up Days before the period, never before Deduct From."
   },
   {
    "fieldname": "to_date",
@@ -84,7 +106,7 @@
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-12-02 00:00:00",
+ "modified": "2026-12-14 00:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Absence Deduction Preview",

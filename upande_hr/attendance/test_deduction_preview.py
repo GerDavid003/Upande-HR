@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Upande and contributors
 # For license information, please see license.txt
 
-"""Friday preview of Sunday's Absent deduction.
+"""Monthly preview of the cut-off day's Absent deduction.
 
 Reuses test_absent_deduction's self-contained setup (grade, holiday list, employees,
 allocations), all rolled back after each test.
@@ -13,20 +13,27 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, getdate
+from frappe.utils import add_days, add_months, getdate
 
 from upande_hr.attendance import absent_deduction as ad
 from upande_hr.attendance import deduction_preview as dp
 from upande_hr.attendance import test_absent_deduction as base
-from upande_hr.attendance.absence_settings import ENABLED, LEAVE_WITHOUT_PAY, ON_INSUFFICIENT
+from upande_hr.attendance.absence_settings import (
+	ENABLED,
+	LEAVE_WITHOUT_PAY,
+	ON_INSUFFICIENT,
+	PREVIEW_DAY,
+	START_DATE,
+	get_settings,
+)
 from upande_hr.attendance.test_absent_deduction import (
 	AL,
+	CUT,
 	FRIDAY,
 	GRADE,
 	LWP,
 	MONDAY,
 	SATURDAY,
-	START,
 	SUNDAY,
 	THURSDAY,
 	TUESDAY,
@@ -38,8 +45,9 @@ from upande_hr.attendance.test_absent_deduction import (
 	unmark,
 )
 
-FRIDAY_8AM = f"{FRIDAY} 08:00:00"
-SUNDAY_RUN = f"{SUNDAY} 23:59:00"
+# The preview is made on FRIDAY (covering up to Thursday) inside the period that closes on
+# CUT, the cut-off day the base tests configure.
+PERIOD_START, PERIOD_END = add_months(CUT, -1), add_days(CUT, -1)
 
 
 class TestDeductionPreview(IntegrationTestCase):
@@ -47,8 +55,11 @@ class TestDeductionPreview(IntegrationTestCase):
 	setUp = base.TestAbsentDeduction.setUp
 	tearDown = base.TestAbsentDeduction.tearDown
 
-	def preview(self, now=FRIDAY_8AM, dry_run=False):
-		return dp.create_preview(now=now, dry_run=dry_run)
+	def preview(self, as_of=FRIDAY, dry_run=False):
+		return dp.create_preview(as_of, dry_run=dry_run)
+
+	def window(self, as_of=FRIDAY):
+		return dp.get_preview_window(as_of, get_settings())
 
 	def preview_rows(self, result, employee=None):
 		return [r for r in result["rows"] if employee is None or r["employee"] == employee]
@@ -58,21 +69,27 @@ class TestDeductionPreview(IntegrationTestCase):
 
 	# --- window -------------------------------------------------------------------
 
-	def test_window_is_sundays_window_up_to_thursday(self):
-		self.assertEqual(dp.get_preview_window(FRIDAY_8AM, START), (SUNDAY, add_days(SUNDAY, -14), THURSDAY))
+	def test_window_is_the_runs_window_up_to_yesterday(self):
+		self.assertEqual(self.window(), (PERIOD_START, PERIOD_END, add_days(PERIOD_START, -7), THURSDAY))
 		# Never before Deduct From.
-		self.assertEqual(dp.get_preview_window(FRIDAY_8AM, TUESDAY), (SUNDAY, TUESDAY, THURSDAY))
-		# Deduct From after Thursday: nothing to preview yet.
-		_run_date, from_date, to_date = dp.get_preview_window(FRIDAY_8AM, FRIDAY)
+		frappe.db.set_single_value("HR Settings", START_DATE, TUESDAY)
+		self.assertEqual(self.window(), (PERIOD_START, PERIOD_END, TUESDAY, THURSDAY))
+		# Deduct From after yesterday: nothing to preview yet.
+		frappe.db.set_single_value("HR Settings", START_DATE, FRIDAY)
+		_start, _end, from_date, to_date = self.window()
 		self.assertGreater(from_date, to_date)
 
-	def test_friday_to_sunday_and_days_outside_sundays_window_not_listed(self):
+	def test_today_onwards_and_days_before_the_window_not_listed(self):
 		for day in (TUESDAY, FRIDAY, SATURDAY, SUNDAY):
 			mark_absent(self.employee, day)
-		# In today - 14 but not in Sunday's window (Sunday - 14 onwards): Sunday won't deduct it.
-		mark_absent(self.employee, add_days(FRIDAY, -14))
+		# Before the run's window (Catch-up Days before the period): the run won't deduct it.
+		mark_absent(self.employee, add_days(PERIOD_START, -8))
 		result = self.preview()
 		self.assertEqual([r["absence_date"] for r in result["rows"]], [str(TUESDAY)])
+		self.assertEqual(
+			(result["period_start"], result["period_end"], result["deduction_run_date"]),
+			(str(PERIOD_START), str(PERIOD_END), str(CUT)),
+		)
 
 	# --- matches the dry run ------------------------------------------------------
 
@@ -92,7 +109,7 @@ class TestDeductionPreview(IntegrationTestCase):
 			docstatus=0,  # pending
 		)
 
-		_run_date, from_date, to_date = dp.get_preview_window(FRIDAY_8AM, START)
+		_start, _end, from_date, to_date = self.window()
 		dry = ad._run(from_date, to_date, dry_run=True, skip_flagged=True)
 		expected = [
 			(r.employee, str(r.absence_date), r.leave_type, r.balance_after, r.reason)
@@ -110,11 +127,12 @@ class TestDeductionPreview(IntegrationTestCase):
 		self.assertEqual(len(expected), 3)
 
 		doc = frappe.get_doc(dp.PREVIEW, result["name"])
-		self.assertEqual((doc.preview_date, doc.deduction_run_date), (getdate(FRIDAY), SUNDAY))
+		self.assertEqual((doc.preview_date, doc.deduction_run_date), (getdate(FRIDAY), CUT))
+		self.assertEqual((doc.period_start, doc.period_end), (PERIOD_START, PERIOD_END))
 		self.assertEqual((doc.total_employees, doc.total_days), (2, 3))
 		self.assertEqual([r.weekday for r in doc.rows], ["Monday", "Tuesday", "Wednesday"])
 
-	def test_preview_matches_what_sunday_then_deducts(self):
+	def test_preview_matches_what_the_cutoff_run_then_deducts(self):
 		frappe.db.set_value("Leave Type", AL, "allow_negative", 1)
 		frappe.db.set_single_value("HR Settings", ON_INSUFFICIENT, LEAVE_WITHOUT_PAY)
 		poor = make_employee(self.company, GRADE, "Poor")
@@ -128,7 +146,7 @@ class TestDeductionPreview(IntegrationTestCase):
 			(r["employee"], r["absence_date"], r["leave_type"], r["balance_after"])
 			for r in self.preview()["rows"]
 		]
-		ad.deduct_recent_absences(now=SUNDAY_RUN)
+		ad.deduct_closed_period(CUT)
 		booked = [
 			(r.employee, str(r.absence_date), r.leave_type, r.balance_after)
 			for r in frappe.get_all(
@@ -221,14 +239,14 @@ class TestDeductionPreview(IntegrationTestCase):
 		self.assertEqual((result["rows"], result["total_days"]), ([], 0))
 		self.assertEqual([r["absence_date"] for r in result["no_attendance"]], [str(WEDNESDAY)])
 
-	def test_preview_and_weekly_run_agree_on_the_same_window(self):
+	def test_preview_and_run_agree_on_the_same_window(self):
 		other = make_employee(self.company, GRADE, "Other")
 		allocate(other, AL, 2)
 		for employee, day in ((self.employee, MONDAY), (other, TUESDAY), (other, WEDNESDAY)):
 			mark_absent(employee, day)
 		unmark(self.employee, THURSDAY)  # the test holiday: not listed
 		unmark(self.bystanders[0], THURSDAY)  # no holiday list: a working day, listed
-		_run_date, from_date, to_date = dp.get_preview_window(FRIDAY_8AM, START)
+		_start, _end, from_date, to_date = self.window()
 
 		preview = self.preview(dry_run=True)
 		weekly = ad._run(from_date, to_date, dry_run=False, skip_flagged=True)
@@ -270,9 +288,9 @@ class TestDeductionPreview(IntegrationTestCase):
 			[(r["leave_type"], r["balance_after"]) for r in rows], [(AL, 0.5), (LWP, 0.5), (LWP, 0.5)]
 		)
 
-	# --- one per Friday -----------------------------------------------------------
+	# --- one per day ----------------------------------------------------------------
 
-	def test_one_document_per_friday_and_no_duplicate_on_rerun(self):
+	def test_one_document_per_day_and_no_duplicate_on_rerun(self):
 		mark_absent(self.employee, TUESDAY)
 		before = self.count()
 		first = self.preview()
@@ -280,15 +298,15 @@ class TestDeductionPreview(IntegrationTestCase):
 		self.assertEqual(self.count(), before + 1)
 
 		mark_absent(self.employee, WEDNESDAY)  # even if more would be due by now
-		second = self.preview(now=f"{FRIDAY} 15:00:00")
+		second = self.preview()
 		self.assertFalse(second["created"])
 		self.assertEqual(second["name"], first["name"])
 		self.assertEqual(self.count(), before + 1)
 		self.assertEqual(len(frappe.get_doc(dp.PREVIEW, first["name"]).rows), 1)
 
-		# The next Friday gets its own.
+		# Another day gets its own.
 		mark_absent(self.employee, add_days(TUESDAY, 7))
-		self.assertTrue(self.preview(now=f"{add_days(FRIDAY, 7)} 08:00:00")["created"])
+		self.assertTrue(self.preview(add_days(FRIDAY, 7))["created"])
 		self.assertEqual(self.count(), before + 2)
 
 	def test_nothing_due_creates_nothing(self):
@@ -320,24 +338,38 @@ class TestDeductionPreview(IntegrationTestCase):
 	# --- gating and the whitelisted method ----------------------------------------
 
 	def test_checkbox_off_is_a_noop(self):
-		mark_absent(self.employee, TUESDAY)
+		frappe.db.set_single_value("HR Settings", "custom_absence_deduction_cutoff_day", 25)
+		frappe.db.set_single_value("HR Settings", PREVIEW_DAY, 20)
+		frappe.db.set_default(ad.LAST_RUN_KEY, "2027-01-24")  # the run is not due
 		frappe.db.set_single_value("HR Settings", ENABLED, 0)
 		with patch.object(dp, "create_preview") as create:
-			dp.run_friday()
+			ad.run_daily("2027-02-20")
 		create.assert_not_called()
 
 		frappe.db.set_single_value("HR Settings", ENABLED, 1)
 		with patch.object(dp, "create_preview") as create:
-			dp.run_friday()
+			ad.run_daily("2027-02-20")
 		create.assert_called_once()
+
+	def test_daily_job_creates_the_preview_document(self):
+		if FRIDAY.day > 28:
+			self.skipTest("FRIDAY is past the 28th, which can't be a Preview Day")
+		frappe.db.set_single_value("HR Settings", PREVIEW_DAY, FRIDAY.day)
+		frappe.db.set_default(ad.LAST_RUN_KEY, str(PERIOD_END))
+		mark_absent(self.employee, TUESDAY)
+		ad.run_daily(FRIDAY)
+		doc = frappe.get_doc(dp.PREVIEW, dp.make_name(FRIDAY))
+		self.assertEqual([(r.employee, r.absence_date) for r in doc.rows], [(self.employee, TUESDAY)])
+		self.assertEqual(getdate(frappe.db.get_default(ad.LAST_PREVIEW_KEY)), PERIOD_END)
+		# The app sends nothing itself (the site's own UI Notification on the preview may).
+		self.assertFalse([m for m in self.sent if m.get("reference_doctype") == "Employee"])
 
 	def test_whitelisted_dry_run_writes_nothing(self):
 		mark_absent(self.employee, TUESDAY)
 		before = {dt: frappe.db.count(dt) for dt in (dp.PREVIEW, ad.LOG, "Leave Application", "Email Queue")}
 		frappe.set_user(self.hr_manager)
 		try:
-			with patch.object(dp, "now_datetime", return_value=frappe.utils.get_datetime(FRIDAY_8AM)):
-				result = dp.create_deduction_preview()  # dry_run=1 by default
+			result = dp.create_deduction_preview(as_of=str(FRIDAY))  # dry_run=1 by default
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual((result["dry_run"], result["name"], result["total_days"]), (1, None, 1))
@@ -346,8 +378,7 @@ class TestDeductionPreview(IntegrationTestCase):
 		self.assertEqual(self.sent, [])
 		frappe.as_json(result)
 
-		with patch.object(dp, "now_datetime", return_value=frappe.utils.get_datetime(FRIDAY_8AM)):
-			created = dp.create_deduction_preview(dry_run=0)
+		created = dp.create_deduction_preview(dry_run=0, as_of=str(FRIDAY))
 		self.assertTrue(created["created"])
 		self.assertEqual(self.count(), before[dp.PREVIEW] + 1)
 

@@ -22,6 +22,9 @@ START_DATE = "custom_absence_deduction_start_date"
 ON_INSUFFICIENT = "custom_absence_on_insufficient_balance"
 LWP_LEAVE_TYPE = "custom_absence_lwp_leave_type"
 NOTIFY = "custom_notify_employee_on_absence_deduction"
+CUTOFF_DAY = "custom_absence_deduction_cutoff_day"
+PREVIEW_DAY = "custom_absence_deduction_preview_day"
+CATCH_UP_DAYS = "custom_absence_deduction_catch_up_days"
 
 SKIP_AND_FLAG = "Skip and flag"
 LEAVE_WITHOUT_PAY = "Leave Without Pay"
@@ -33,7 +36,14 @@ DEFAULTS = {
 	ON_INSUFFICIENT: SKIP_AND_FLAG,
 	LWP_LEAVE_TYPE: "Leave Without Pay",
 	NOTIFY: 1,
+	CUTOFF_DAY: 25,
+	PREVIEW_DAY: 20,
+	CATCH_UP_DAYS: 7,
 }
+
+# The monthly schedule's day settings: (lowest, highest) allowed. The cut-off day stops at
+# 28 so that every month has it.
+DAY_LIMITS = {CUTOFF_DAY: (1, 28), PREVIEW_DAY: (0, 28), CATCH_UP_DAYS: (0, 31)}
 
 
 def get_stored(fieldname: str):
@@ -66,6 +76,9 @@ def get_settings() -> frappe._dict:
 		on_insufficient_balance=value(ON_INSUFFICIENT),
 		lwp_leave_type=value(LWP_LEAVE_TYPE),
 		notify_employee=cint(value(NOTIFY)),
+		cutoff_day=cint(value(CUTOFF_DAY)),
+		preview_day=cint(value(PREVIEW_DAY)),
+		catch_up_days=cint(value(CATCH_UP_DAYS)),
 	)
 
 
@@ -90,6 +103,8 @@ def get_exempt_employees() -> list[str]:
 
 def validate_hr_settings(doc, method=None):
 	"""doc_events HR Settings.validate."""
+	validate_schedule(doc)
+
 	if not cint(doc.get(ENABLED)):
 		return
 
@@ -111,6 +126,39 @@ def validate_hr_settings(doc, method=None):
 					frappe.bold(_("Leave Without Pay Leave Type"))
 				)
 			)
+
+
+def validate_schedule(doc):
+	"""Cut-off, preview and catch-up days. Checked even with the deduction switched off, so a
+	bad value can't wait there for the day it is switched on. A field never stored (None)
+	means its default."""
+	values = {}
+	for fieldname, (lowest, highest) in DAY_LIMITS.items():
+		stored = doc.get(fieldname)
+		value = DEFAULTS[fieldname] if stored in (None, "") else cint(stored)
+		if not lowest <= value <= highest:
+			frappe.throw(
+				_("{0} must be between {1} and {2}.").format(
+					frappe.bold(_(doc.meta.get_label(fieldname))), lowest, highest
+				)
+			)
+		values[fieldname] = value
+
+	if values[PREVIEW_DAY] and values[PREVIEW_DAY] == values[CUTOFF_DAY]:
+		frappe.throw(
+			_("{0} cannot be the same day as {1}.").format(
+				frappe.bold(_(doc.meta.get_label(PREVIEW_DAY))),
+				frappe.bold(_(doc.meta.get_label(CUTOFF_DAY))),
+			)
+		)
+
+
+def seed_schedule_defaults():
+	"""Store the cut-off, preview and catch-up defaults once (patch v1_3), so the HR Settings
+	form shows them and a later save doesn't store 0 for a field it never displayed."""
+	for fieldname in DAY_LIMITS:
+		if get_stored(fieldname) in (None, ""):
+			frappe.db.set_single_value("HR Settings", fieldname, DEFAULTS[fieldname])
 
 
 def seed_defaults():

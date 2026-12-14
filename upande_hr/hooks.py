@@ -255,12 +255,11 @@ doc_events = {
 
 scheduler_events = {
 	"cron": {
-		# Sunday 23:59 - closes out the Monday-Sunday week. Gated on
+		# Daily 01:00 - monthly absence deduction on the HR Settings cut-off day, and the
+		# Absence Deduction Preview on the preview day (HR's UI Notifications email it).
+		# Both are made up on a later day if missed. Gated on
 		# HR Settings.custom_enable_absent_al_deduction inside the job.
-		"59 23 * * 0": ["upande_hr.attendance.absent_deduction.run_weekly"],
-		# Friday 08:00 - creates the Absence Deduction Preview of what Sunday's run will
-		# deduct; HR's UI Notifications email it. Same checkbox, checked inside the job.
-		"0 8 * * 5": ["upande_hr.attendance.deduction_preview.run_friday"],
+		"0 1 * * *": ["upande_hr.attendance.absent_deduction.run_daily"],
 	},
 	# MOD Roster: extend the lists, cover warning and next-year check. Gated on
 	# HR Settings.custom_enable_mod_roster inside the job.
