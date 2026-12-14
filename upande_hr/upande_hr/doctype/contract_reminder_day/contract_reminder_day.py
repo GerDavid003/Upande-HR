@@ -4,5 +4,5 @@
 from frappe.model.document import Document
 
 
-class ContractType(Document):
+class ContractReminderDay(Document):
 	pass

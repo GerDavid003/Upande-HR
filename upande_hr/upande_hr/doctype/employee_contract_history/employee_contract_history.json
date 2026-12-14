@@ -5,42 +5,71 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "contract_type",
+  "employee_contract",
+  "contract_number",
+  "employment_type",
   "from_date",
   "to_date",
-  "remarks"
+  "status",
+  "confirmation_date"
  ],
  "fields": [
   {
-   "fieldname": "contract_type",
+   "fieldname": "employee_contract",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Contract Type",
-   "options": "Contract Type"
+   "label": "Employee Contract",
+   "options": "Employee Contract",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "contract_number",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Contract #",
+   "read_only": 1
+  },
+  {
+   "fieldname": "employment_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employment Type",
+   "options": "Employment Type",
+   "read_only": 1
   },
   {
    "fieldname": "from_date",
    "fieldtype": "Date",
    "in_list_view": 1,
-   "label": "From Date"
+   "label": "From Date",
+   "read_only": 1
   },
   {
    "fieldname": "to_date",
    "fieldtype": "Date",
    "in_list_view": 1,
-   "label": "To Date"
+   "label": "To Date",
+   "read_only": 1
   },
   {
-   "fieldname": "remarks",
-   "fieldtype": "Small Text",
+   "fieldname": "status",
+   "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Remarks"
+   "label": "Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "confirmation_date",
+   "fieldtype": "Date",
+   "label": "Confirmation Date",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-12 00:00:00",
+ "modified": "2026-12-14 12:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Employee Contract History",

@@ -46,7 +46,12 @@ required_apps = ["upande_ta"]
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-doctype_js = {"Employee": "public/js/employee.js"}
+# One "Employee" key only, as with doc_events. contract_leave_setup.js is the contract &
+# leave pop-up; employee.js opens it on the first save of a new Employee.
+doctype_js = {
+	"Employee": ["public/js/employee.js", "public/js/contract_leave_setup.js"],
+	"Employee Contract": "public/js/contract_leave_setup.js",
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -221,32 +226,29 @@ fixtures = [
 					"Employee-custom_dependants_section",
 					"Employee-custom_dependants",
 					# Next of Kin, laid out like Emergency Contact. relation is the last
-					# field on its tab, so the Section Break walk carries this section into
-					# Attendance & Leaves until FIELD_ORDER_PLAN.md is applied on the site.
+					# field on its tab, so the Section Break walk alone would carry this
+					# section into Attendance & Leaves; Employee-main-field_order below
+					# keeps it in Personal Details.
 					"Employee-custom_next_of_kin_section",
 					"Employee-custom_next_of_kin_name",
 					"Employee-custom_next_of_kin_col_break_1",
 					"Employee-custom_next_of_kin_contact",
 					"Employee-custom_next_of_kin_col_break_2",
 					"Employee-custom_next_of_kin_relationship",
-					# Contract, Joining tab. The end date is the standard contract_end_date.
-					# The history section is anchored on date_of_retirement, which is
-					# followed by custom_probation_section, so the walk stops at once.
-					# custom_contract_history is kept in step by contract.py and is at
-					# permlevel 2 - HR Manager edits it, HR User reads it. The DocPerm rows
-					# come from patches.v1_0.add_contract_history_permlevel.
-					"Employee-custom_contract_type",
+					# Contract, Joining tab. Start date and the standard contract_end_date
+					# are read-only, set from the latest Employee Contract by
+					# contracts/sync.py. The history section is anchored on
+					# custom_policies_acknowledged, a Custom Field, so the Section Break
+					# walk is skipped and it stays at the end of the Joining tab. The table
+					# is read-only, at permlevel 0, and rebuilt from Employee Contracts.
 					"Employee-custom_contract_start_date",
 					"Employee-custom_contract_history_section",
 					"Employee-custom_contract_history",
 					# Shift tab. A Tab Break walks to the end of the current tab, so this
-					# lands after Attendance & Leaves. Moving default_shift and the shift
-					# dates into it is a field_order change - see FIELD_ORDER_PLAN.md.
+					# lands after Attendance & Leaves. default_shift and the shift dates sit
+					# inside it through Employee-main-field_order below.
 					"Employee-custom_shift_tab",
 					"Employee-custom_shift_section",
-					# Read by contract.notify_expiring_contracts. Set by hand on existing
-					# sites, like the other HR Settings tunables above.
-					"HR Settings-custom_contract_expiry_lead_days",
 					# Unit and Block, Company Details. Unit is this app's own doctype.
 					# custom_block links to Block from upande_propagation, and the pair is
 					# anchored on custom_greenhouse from upande_agriculture - neither app is
@@ -258,61 +260,40 @@ fixtures = [
 			]
 		],
 	},
-	# Named Property Setters only. Never Employee-main-field_order: the site's Employee
-	# carries fields from several apps, and a shipped field_order drops every field it
-	# does not list. Layout changes are applied on the site instead - see
-	# FIELD_ORDER_PLAN.md.
+	# Named Property Setters only.
+	#
+	# Employee-main-field_order: upande_hr owns the Employee field order. The live
+	# Employee form carries fields from several apps. The order in
+	# fixtures/property_setter.json lists every field on the site, all apps included. It
+	# was built and approved on live on Dec 11-12, 2026.
+	#
+	# Whenever any app adds an Employee field, this array must be updated, or the new
+	# field drops to wherever Frappe places it.
+	#
+	# Only one app may ship this record: whichever syncs its fixtures last wins.
 	{
 		"doctype": "Property Setter",
-		"filters": [["name", "in", ["Employee-resignation_letter_date-label"]]],
-	},
-	{
-		"doctype": "Workflow",
-		"filters": [
-			["name", "in", ["Extra Shift Compensation Approval", "Disciplinary Case Workflow"]]
-		],
-	},
-	# The Disciplinary Case workflow references states and actions that do not ship with
-	# Frappe, and a Workflow fixture does not pull its masters along. Without these two
-	# the workflow imports against rows that do not exist and the transitions never bind.
-	# "Open" is a stock Workflow State and is deliberately not re-shipped.
-	{
-		"doctype": "Workflow State",
 		"filters": [
 			[
 				"name",
 				"in",
 				[
-					"Under Investigation",
-					"Hearing Scheduled",
-					"Hearing Held",
-					"Decision",
-					"Appeal Requested",
-					"Appeal Hearing",
-					"Closed",
+					"Employee-resignation_letter_date-label",
+					"Employee-main-field_order",
+					# Both set from the latest Employee Contract by contracts/sync.py.
+					# custom_contract_start_date is a Custom Field and carries its own
+					# read_only and description; contract_end_date is standard.
+					"Employee-contract_end_date-read_only",
+					"Employee-contract_end_date-description",
 				],
 			]
 		],
 	},
-	{
-		"doctype": "Workflow Action Master",
-		"filters": [
-			[
-				"name",
-				"in",
-				[
-					"Start Investigation",
-					"Schedule Hearing",
-					"Close - No Case",
-					"Record Hearing",
-					"Record Decision",
-					"Close Case",
-					"Request Appeal",
-					"Schedule Appeal Hearing",
-				],
-			]
-		],
-	},
+	# No Workflow, Workflow State or Workflow Action Master fixtures. Workflows are edited
+	# in the UI, and a fixture overwrites those edits on every migrate. Removing the
+	# fixture does not delete the records: Extra Shift Compensation Approval and
+	# Disciplinary Case Workflow stay on the site and are maintained there. Any default
+	# a new site needs is created by install or patch code, only if it does not exist.
 ]
 
 # Job Category permissions are NOT fixtured. They live in the doctype's own JSON at
@@ -342,7 +323,8 @@ after_migrate = "upande_hr.install.after_migrate"
 # ------------
 
 before_uninstall = "upande_hr.install.before_uninstall"
-# after_uninstall = "upande_hr.uninstall.after_uninstall"
+# Clears what Employee Contracts leave in other doctypes (logs, emails, files, series).
+after_uninstall = "upande_hr.install.after_uninstall"
 
 # Integration Setup
 # ------------------
@@ -408,8 +390,9 @@ doc_events = {
 			"upande_hr.upande_hr.probation.set_probation_dates",
 			# Age and the beneficiary allocation check.
 			"upande_hr.upande_hr.employee_details.employee_validate",
-			# Contract History upsert, keyed on custom_contract_start_date.
-			"upande_hr.upande_hr.contract.employee_validate",
+			# Rebuilds the read-only Contract History from Employee Contracts, so a
+			# stale form cannot write old rows back.
+			"upande_hr.contracts.sync.set_contract_history",
 		],
 		# On on_update rather than validate: the Shift Assignment has to reference a
 		# saved Employee, and the old assignment is cancelled before the new one is
@@ -436,7 +419,9 @@ scheduler_events = {
 		"upande_hr.upande_hr.doctype.disciplinary_warning.disciplinary_warning.lapse_expired_warnings",
 		"upande_hr.overrides.employee.refresh_years_of_service",
 		"upande_hr.upande_hr.employee_details.refresh_ages",
-		"upande_hr.upande_hr.contract.notify_expiring_contracts",
+		# Marks lapsed Employee Contracts Expired, then sends the expiry reminders set up
+		# in Upande HR Settings.
+		"upande_hr.contracts.reminders.run_daily",
 	]
 }
 
