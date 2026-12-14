@@ -810,6 +810,84 @@ class TestAbsentDeduction(IntegrationTestCase):
 
 # --- helpers ---------------------------------------------------------------------
 
+	# --- HOD Saturdays ------------------------------------------------------------
+
+	def make_hod(self, quota=2):
+		if not ad.has_hod_saturday_fields():
+			self.skipTest("Employee has no custom_is_hod / custom_monthly_saturday_offs on this site")
+		frappe.db.set_value(
+			"Employee", self.employee, {ad.HOD_FIELD: 1, ad.SATURDAY_QUOTA_FIELD: quota}
+		)
+		return self.employee
+
+	def test_hod_saturday_with_quota_is_skipped_and_reported(self):
+		hod = self.make_hod()
+		mark_absent(hod, SATURDAY)
+		[row] = self.rows_for(self.run_week(), hod)
+		self.assertEqual(row.action, ad.ACTION_HOD_SATURDAY)
+		self.assertEqual(row.reason, ad.HOD_SATURDAY_REASON)
+		self.assertIsNone(row.status)
+		self.assertFalse(frappe.db.exists(ad.LOG, {"employee": hod}))
+		self.assertFalse(frappe.db.exists("Leave Application", {"employee": hod}))
+		self.assertEqual(self.sent, [])
+
+		summary = ad.deduct_unexcused_absences(week_of=str(MONDAY), employee=hod)
+		self.assertEqual(summary["hod_saturday"], [(hod, str(SATURDAY), ad.HOD_SATURDAY_REASON)])
+		self.assertEqual(summary["deducted"], [])
+
+	def test_hod_saturday_is_skipped_in_a_dry_run_too(self):
+		hod = self.make_hod()
+		mark_absent(hod, SATURDAY)
+		[row] = self.rows_for(self.run_week(dry_run=1), hod)
+		self.assertEqual(row.action, ad.ACTION_HOD_SATURDAY)
+
+	def test_hod_single_scan_saturday_is_skipped(self):
+		frappe.db.set_single_value("HR Settings", SINGLE_SCAN, 1)
+		hod = self.make_hod()
+		mark_absent(hod, SATURDAY)
+		checkin(hod, f"{SATURDAY} 07:02:00", "IN")
+		[row] = self.rows_for(self.run_week(), hod)
+		self.assertEqual(row.action, ad.ACTION_HOD_SATURDAY)
+		self.assertFalse(frappe.db.exists("Leave Application", {"employee": hod}))
+
+	def test_hod_weekday_absence_is_still_deducted(self):
+		hod = self.make_hod()
+		mark_absent(hod, TUESDAY)
+		[row] = self.rows_for(self.run_week(), hod)
+		self.assertEqual((row.action, row.status), (ad.ACTION_DEDUCT, ad.DEDUCTED))
+
+	def test_hod_with_zero_quota_is_deducted_for_saturday(self):
+		hod = self.make_hod(quota=0)
+		mark_absent(hod, SATURDAY)
+		[row] = self.rows_for(self.run_week(), hod)
+		self.assertEqual((row.action, row.status), (ad.ACTION_DEDUCT, ad.DEDUCTED))
+
+	def test_quota_without_hod_flag_is_deducted_for_saturday(self):
+		self.make_hod()
+		frappe.db.set_value("Employee", self.employee, ad.HOD_FIELD, 0)
+		mark_absent(self.employee, SATURDAY)
+		[row] = self.rows_for(self.run_week(), self.employee)
+		self.assertEqual(row.action, ad.ACTION_DEDUCT)
+
+	def test_non_hod_saturday_is_deducted(self):
+		mark_absent(self.employee, SATURDAY)
+		[row] = self.rows_for(self.run_week(), self.employee)
+		self.assertEqual((row.action, row.status), (ad.ACTION_DEDUCT, ad.DEDUCTED))
+
+	def test_exempt_hod_is_still_never_processed(self):
+		hod = self.make_hod()
+		mark_absent(hod, SATURDAY)
+		mark_absent(hod, TUESDAY)
+		configure({}, exempt=[hod])
+		self.assertEqual(self.rows_for(self.run_week(), hod), [])
+
+	def test_site_without_the_fields_deducts_hod_saturdays_as_before(self):
+		hod = self.make_hod()
+		mark_absent(hod, SATURDAY)
+		with patch.object(ad, "has_hod_saturday_fields", return_value=False):
+			[row] = self.rows_for(self.run_week(), hod)
+		self.assertEqual(row.action, ad.ACTION_DEDUCT)
+
 
 def ad_default_employment_types():
 	from upande_hr.attendance.absence_settings import DEFAULT_EMPLOYMENT_TYPES

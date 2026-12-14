@@ -58,6 +58,11 @@ Settings Upande tab, Absenteeism Penalties section:
 - run_absence_deduction() runs any date range, with a dry run that writes nothing.
 - Holidays are read exactly as auto-attendance reads them (get_holiday_list): the shift's
   own Holiday List if it has one, else the employee's assignment on that date.
+- HOD Saturdays are never charged here: a Saturday absence of an HOD with a monthly
+  Saturday quota (Employee.custom_is_hod, custom_monthly_saturday_offs > 0) belongs to the
+  site's monthly HOD Saturday script, which frees it within quota and charges half a day
+  beyond it. Such rows are reported as ACTION_HOD_SATURDAY and nothing is written. Not
+  done through the exempt list, which would also excuse the HOD's weekday absences.
 
 Notes on the Leave Application that gets created:
 
@@ -115,6 +120,14 @@ ACTION_LWP = "Leave Without Pay"
 ACTION_FLAG = "Flag"
 ACTION_EXCUSED = "Excused"
 ACTION_DONE = "Already processed"
+ACTION_HOD_SATURDAY = "HOD Saturday"
+
+# HOD Saturdays (see module docstring). Both fields are site Custom Fields on TSH, not
+# fixtures, so a site without them simply has no HOD Saturdays.
+HOD_FIELD = "custom_is_hod"
+SATURDAY_QUOTA_FIELD = "custom_monthly_saturday_offs"
+SATURDAY = 5  # date.weekday()
+HOD_SATURDAY_REASON = "HOD Saturday – handled by monthly Saturday script"
 
 # How the day's check-ins look, within the shift window (see get_scan)
 NO_SCAN = "no clock-in or clock-out recorded"
@@ -178,6 +191,7 @@ def deduct_unexcused_absences(week_of: str | None = None, employee: str | None =
 		"deducted": pick(ACTION_DEDUCT, ACTION_LWP),
 		"excused": pick(ACTION_EXCUSED, ACTION_DONE),
 		"flagged": pick(ACTION_FLAG),
+		"hod_saturday": pick(ACTION_HOD_SATURDAY),
 		"failed": [(r.employee, str(r.absence_date)) for r in result["rows"] if r.status == ERROR],
 	}
 	frappe.logger("upande_hr").info({"absent_al_deduction": summary})
@@ -310,7 +324,31 @@ def get_absences(from_date, to_date, settings, employee: str | None = None) -> l
 	if employee:
 		query = query.where(Attendance.employee == employee)
 
-	return query.run(as_dict=True)
+	hod_fields = has_hod_saturday_fields()
+	if hod_fields:
+		query = query.select(
+			getattr(Employee, HOD_FIELD).as_("is_hod"),
+			getattr(Employee, SATURDAY_QUOTA_FIELD).as_("saturday_quota"),
+		)
+
+	absences = query.run(as_dict=True)
+	for absence in absences:
+		absence.hod_saturday = hod_fields and is_hod_saturday(absence)
+	return absences
+
+
+def has_hod_saturday_fields() -> bool:
+	meta = frappe.get_meta("Employee")
+	return bool(meta.has_field(HOD_FIELD) and meta.has_field(SATURDAY_QUOTA_FIELD))
+
+
+def is_hod_saturday(absence) -> bool:
+	"""A Saturday of an HOD with a monthly Saturday quota, within it or not."""
+	return (
+		getdate(absence.attendance_date).weekday() == SATURDAY
+		and bool(cint(absence.get("is_hod")))
+		and cint(absence.get("saturday_quota")) > 0
+	)
 
 
 def get_outages(dates, settings) -> dict:
@@ -380,7 +418,7 @@ def process_absence(absence, settings, dry_run: bool, outages: dict | None = Non
 			write_log(absence, ERROR, reason=row.reason, error=frappe.get_traceback())
 		return row
 
-	if dry_run or row.action in (ACTION_EXCUSED, ACTION_DONE):
+	if dry_run or row.action in (ACTION_EXCUSED, ACTION_DONE, ACTION_HOD_SATURDAY):
 		return row
 
 	if row.action == ACTION_FLAG:
@@ -439,6 +477,10 @@ def plan(row, absence, settings, outages: dict | None = None):
 	if existing in (DEDUCTED, REVERSED):
 		row.action, row.status = ACTION_DONE, existing
 		row.reason = _("Already {0} - never deducted twice.").format(_(existing).lower())
+		return
+
+	if absence.get("hod_saturday"):
+		row.action, row.reason = ACTION_HOD_SATURDAY, _(HOD_SATURDAY_REASON)
 		return
 
 	excuse = get_excuse(absence.employee, absence.attendance_date, settings, absence.shift)
