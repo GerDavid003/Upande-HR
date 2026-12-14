@@ -46,7 +46,6 @@ HS_ITEMS = (
 	"Safety training / toolbox talks",
 	"Welfare matters outstanding",
 	"LTI days",
-	"Sick days",
 )
 # H&S rows that print on the ER and H&S page; the others print on the action tracker page.
 HS_TABLE_ITEMS = HS_ITEMS[:6]
@@ -229,6 +228,7 @@ class Context:
 				if (r.report_as or "").strip()
 			)
 		)
+		self.sick_types = [r.leave_type for r in settings.get("sick_leave_types") or [] if r.leave_type]
 		self.employees = [e for e in get_employees(self.company) if e.name not in self.excluded]
 		self.by_name = {e.name: e for e in self.employees}
 		self.exits = get_exit_dates(self.employees)
@@ -566,20 +566,44 @@ def set_attendance(doc, ctx: Context) -> None:
 		attendance[key] = r.status
 		shifts[key] = r.shift
 
+	# The absence deduction's exempt list (HR Settings -> Upande), read through its own helper:
+	# exempt staff are left out of every attendance figure, but stay in headcount.
+	exempt = set(get_exempt_employees())
+	exempt_in_post = [
+		e for e in ctx.employees if e.name in exempt and any(ctx.in_post(e, d) for d in ctx.dates)
+	]
+	doc.att_exempt = len(exempt_in_post)
+	doc.set(
+		"exempt_from_attendance",
+		[
+			issue(
+				e.name,
+				e.employee_name,
+				None,
+				_("Exempt from attendance"),
+				e.designation or _("No designation"),
+			)
+			for e in exempt_in_post
+		],
+	)
+
 	holidays = HolidayDates()
 	working = set()
 	for e in ctx.employees:
+		if e.name in exempt:
+			continue
 		for date in ctx.dates:
 			if ctx.in_post(e, date) and not holidays.is_holiday(e.name, date, shifts.get((e.name, date))):
 				working.add((e.name, date))
 
-	exempt = set(get_exempt_employees())
 	leave = get_approved_leave(names, ctx.start, ctx.end)
 	suspect, suspect_rows = set(), []
 	for key, status in sorted(attendance.items()):
 		if status != "Absent":
 			continue
 		employee, date = key
+		if employee in exempt:
+			continue
 		e = ctx.by_name[employee]
 		if not ctx.in_post(e, date):
 			reason = _("Not in post")
@@ -587,8 +611,6 @@ def set_attendance(doc, ctx: Context) -> None:
 			reason = _("Holiday or week-off")
 		elif key in leave:
 			reason = _("Approved leave {0}").format(leave[key])
-		elif employee in exempt:
-			reason = _("On the absence-deduction exempt list")
 		else:
 			continue
 		suspect.add(key)
@@ -604,6 +626,7 @@ def set_attendance(doc, ctx: Context) -> None:
 	doc.att_wfh = cint(counts["wfh"])
 	doc.att_suspect = len(suspect_rows)
 	doc.att_no_record = cint(counts["no_record"])
+	set_sick_days(doc, ctx, holidays, shifts)
 	doc.set("suspect_absences", suspect_rows)
 	doc.set(
 		"missing_attendance",
@@ -619,6 +642,43 @@ def set_attendance(doc, ctx: Context) -> None:
 			if (emp, date) not in attendance
 		],
 	)
+
+
+def set_sick_days(doc, ctx: Context, holidays, shifts) -> None:
+	"""Days of approved, submitted Leave Applications of the sick leave types in the week, on
+	each employee's working days (holiday list as for attendance). A half day counts 0.5."""
+	doc.sick_days = 0
+	types = ", ".join(ctx.sick_types) or _("sick leave (no type set)")
+	ctx.formulas["sick_days"] = _("Approved {0} applications, {1}").format(types, ctx.week)
+	if not ctx.sick_types:
+		ctx.note(_("No sick leave type"), _("Set Sick Leave Types in Weekly HR Report Settings."))
+		return
+	names = [e.name for e in ctx.employees]
+	if not names:
+		return
+	days = 0.0
+	for la in frappe.get_all(
+		"Leave Application",
+		filters={
+			"employee": ("in", names),
+			"leave_type": ("in", ctx.sick_types),
+			"docstatus": 1,
+			"status": "Approved",
+			"from_date": ("<=", ctx.end),
+			"to_date": (">=", ctx.start),
+		},
+		fields=["employee", "from_date", "to_date", "half_day", "half_day_date"],
+	):
+		e = ctx.by_name[la.employee]
+		half = getdate(la.half_day_date or la.from_date) if cint(la.half_day) else None
+		for i in range(date_diff(la.to_date, la.from_date) + 1):
+			date = getdate(add_days(la.from_date, i))
+			if not (ctx.start <= date <= ctx.end) or not ctx.in_post(e, date):
+				continue
+			if holidays.is_holiday(e.name, date, shifts.get((e.name, date))):
+				continue
+			days += 0.5 if date == half else 1
+	doc.sick_days = days
 
 
 def get_approved_leave(employees, start, end) -> dict:
@@ -1199,9 +1259,17 @@ def set_employee_relations(doc, ctx: Context) -> None:
 			filters["employee"] = ("not in", list(ctx.excluded))
 		doc.warnings_issued = frappe.db.count("Disciplinary Warning", filters)
 
+	doc.show_cause_letters = 0
+	if has_doctype("Show Cause Letter"):
+		filters = {"issue_date": ("between", [start, end]), "docstatus": 1}
+		if ctx.excluded:
+			filters["employee"] = ("not in", list(ctx.excluded))
+		doc.show_cause_letters = frappe.db.count("Show Cause Letter", filters)
+
 	week = ctx.week
 	ctx.formulas.update(
 		{
+			"show_cause_letters": _("Show Cause Letter, issue date {0}").format(week),
 			"disc_opened": _("Disciplinary Case: date reported / closed on {0}").format(week),
 			"disc_outstanding": _("Disciplinary Case reported by {0}, not closed").format(
 				end.strftime("%d %b")
@@ -1336,7 +1404,8 @@ def set_formulas(doc) -> None:
 			"outsourced_total": f"{ENTERED_BY_HR}: {cint(doc.outsourced_male)} M + {cint(doc.outsourced_female)} F"
 			if cint(doc.outsourced_total)
 			else ENTERED_BY_HR,
-			"att_rate": f"{number(doc.att_present)} present ÷ {cint(doc.att_expected)} expected working days",
+			"att_rate": f"{number(doc.att_present)} present \u00f7 {cint(doc.att_expected)} expected working days"
+			+ (f" \u00b7 {cint(doc.att_exempt)} exempt staff excluded" if cint(doc.att_exempt) else ""),
 			"weekly_turnover": f"{cint(doc.exits_total)} exits ÷ {cint(doc.workforce_total)} headcount",
 			"exits_pct_establishment": f"{cint(doc.exits_total)} exits \u00f7 {cint(doc.workforce_total)} headcount \u00b7 "
 			+ establishment_note(doc)
@@ -1367,7 +1436,6 @@ def set_formulas(doc) -> None:
 			"total_labour_cost": f"{money(doc.total_casual_wages)} wages + {money(doc.ot_total_cost)} OT + {money(doc.canteen_total)} canteen",
 			"labour_budget": f"{money(doc.casual_wage_budget)} 7-day estimate + {money(doc.ot_total_cost)} OT + {money(doc.canteen_total)} canteen; budget for OT and canteen = actual",
 			"budget_variance": f"{money(doc.labour_budget)} budget \u2212 {money(doc.total_labour_cost)} actual",
-			"show_cause_letters": ENTERED_BY_HR,
 			"hs": ENTERED_BY_HR,
 			"safety_incidents": f"{WORKPLACE_ACCIDENTS.lower()}, {ENTERED_BY_HR}",
 			"er_trend": f"{cint(doc.disc_opened)} cases opened / {cint(doc.warnings_issued)} warnings / {cint(doc.safety_incidents)} workplace accidents",

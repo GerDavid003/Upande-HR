@@ -15,6 +15,7 @@
   "sec_movement",
   "cumulative_exits_from",
   "exit_reason_map",
+  "sick_leave_types",
   "sec_print",
   "show_formulas_on_print"
  ],
@@ -80,6 +81,13 @@
    "options": "Weekly HR Report Exit Reason"
   },
   {
+   "description": "Approved Leave Applications of these types are the report's sick days.",
+   "fieldname": "sick_leave_types",
+   "fieldtype": "Table MultiSelect",
+   "label": "Sick Leave Types",
+   "options": "Weekly HR Report Leave Type"
+  },
+  {
    "fieldname": "sec_print",
    "fieldtype": "Section Break",
    "label": "Print"
@@ -95,7 +103,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 15:00:00",
+ "modified": "2026-12-14 17:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Weekly HR Report Settings",

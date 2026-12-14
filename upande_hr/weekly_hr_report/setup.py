@@ -20,6 +20,8 @@ DEFAULT_EXIT_REASONS = (
 	("Desserted", "Absconded / no-show"),
 	("Absconded", "Absconded / no-show"),
 )
+# Leave Types whose approved applications are the report's sick days, when they exist.
+DEFAULT_SICK_LEAVE_TYPES = ("Sick Leave",)
 # Only what no other record holds: every figure is read from the system.
 DEFAULTS = {
 	"bed_length_m": 41.5,
@@ -41,6 +43,8 @@ def seed_settings():
 		changed = True
 	if seed_exit_reasons(settings):
 		changed = True
+	if seed_sick_leave_types(settings):
+		changed = True
 	if not settings.bed_making_task:
 		task = frappe.db.get_value("Task", {"subject": "Bed Making"}, "name", order_by="creation")
 		if task:
@@ -58,3 +62,13 @@ def seed_exit_reasons(settings) -> bool:
 	for reason, report_as in DEFAULT_EXIT_REASONS:
 		settings.append("exit_reason_map", {"reason_for_leaving": reason, "report_as": report_as})
 	return True
+
+
+def seed_sick_leave_types(settings) -> bool:
+	"""Fill an empty Sick Leave Types list with the site's sick Leave Type; HR's list is kept."""
+	if settings.get("sick_leave_types"):
+		return False
+	found = [t for t in DEFAULT_SICK_LEAVE_TYPES if frappe.db.exists("Leave Type", t)]
+	for leave_type in found:
+		settings.append("sick_leave_types", {"leave_type": leave_type})
+	return bool(found)

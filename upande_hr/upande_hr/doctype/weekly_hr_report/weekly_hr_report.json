@@ -77,6 +77,7 @@
   "column_break_11",
   "att_suspect",
   "att_no_record",
+  "att_exempt",
   "sec_recruitment",
   "vacancies",
   "applications_received",
@@ -145,7 +146,9 @@
   "grievances_resolved",
   "column_break_24",
   "warnings_issued",
+  "show_cause_letters",
   "safety_incidents",
+  "sick_days",
   "cases",
   "sec_trend",
   "trend_label_1",
@@ -174,7 +177,6 @@
   "sec_health_safety",
   "hs_items",
   "sec_er_entered",
-  "show_cause_letters",
   "column_break_28",
   "warning_theme",
   "er_notes",
@@ -195,6 +197,7 @@
   "tab_data_quality",
   "sec_data_quality",
   "data_quality",
+  "exempt_from_attendance",
   "uncategorised",
   "exit_date_issues",
   "suspect_absences",
@@ -641,7 +644,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Absent rows for an employee not in post, on a holiday, on approved leave or on the absence-deduction exempt list.",
+   "description": "Absent rows for an employee not in post, on a holiday or week-off, or on approved leave.",
    "fieldname": "att_suspect",
    "fieldtype": "Int",
    "label": "Suspect Absences",
@@ -652,6 +655,13 @@
    "fieldname": "att_no_record",
    "fieldtype": "Int",
    "label": "Days with No Attendance",
+   "read_only": 1
+  },
+  {
+   "description": "Employees on the absence-deduction exempt list (HR Settings → Upande): left out of every attendance figure, still counted in headcount.",
+   "fieldname": "att_exempt",
+   "fieldtype": "Int",
+   "label": "Exempt Staff Excluded",
    "read_only": 1
   },
   {
@@ -1079,10 +1089,24 @@
    "read_only": 1
   },
   {
+   "description": "Submitted Show Cause Letters with Issue Date in the week (Mon–Sun).",
+   "fieldname": "show_cause_letters",
+   "fieldtype": "Int",
+   "label": "Show Cause Letters Issued",
+   "read_only": 1
+  },
+  {
    "description": "Workplace accidents entered by HR under Health, Safety and Welfare.",
    "fieldname": "safety_incidents",
    "fieldtype": "Int",
    "label": "Safety Incidents",
+   "read_only": 1
+  },
+  {
+   "description": "Days of approved, submitted Leave Applications of the settings' sick leave types in the week, on each employee's working days; half days count 0.5.",
+   "fieldname": "sick_days",
+   "fieldtype": "Float",
+   "label": "Sick Days",
    "read_only": 1
   },
   {
@@ -1243,7 +1267,7 @@
    "label": "OT Cost – Mutara"
   },
   {
-   "description": "Entered by HR. LTI days and sick days print on the action tracker page.",
+   "description": "Entered by HR. LTI days print on the action tracker page; sick days come from Leave Applications.",
    "fieldname": "sec_health_safety",
    "fieldtype": "Section Break",
    "label": "Health, Safety and Welfare"
@@ -1255,16 +1279,10 @@
    "options": "Weekly HR Report HS Item"
   },
   {
-   "description": "No Disciplinary Warning level or Disciplinary Case field records a show-cause letter, so HR enters the count.",
+   "description": "Warnings theme and other ER notes. Show cause letters are counted from Show Cause Letter records.",
    "fieldname": "sec_er_entered",
    "fieldtype": "Section Break",
    "label": "Employee Relations (entered)"
-  },
-  {
-   "description": "Entered by HR.",
-   "fieldname": "show_cause_letters",
-   "fieldtype": "Int",
-   "label": "Show Cause Letters Issued"
   },
   {
    "fieldname": "column_break_28",
@@ -1375,6 +1393,14 @@
    "read_only": 1
   },
   {
+   "description": "In post this week and on the absence-deduction exempt list (HR Settings → Upande): not counted in the attendance rate.",
+   "fieldname": "exempt_from_attendance",
+   "fieldtype": "Table",
+   "label": "Exempt from Attendance",
+   "options": "Weekly HR Report Issue",
+   "read_only": 1
+  },
+  {
    "description": "In post but matched by no category rule: add a rule or fix the employee.",
    "fieldname": "uncategorised",
    "fieldtype": "Table",
@@ -1408,7 +1434,7 @@
  "index_web_pages_for_search": 0,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-14 16:00:00",
+ "modified": "2026-12-14 17:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Weekly HR Report",

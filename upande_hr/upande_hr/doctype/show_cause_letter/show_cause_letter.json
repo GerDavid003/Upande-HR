@@ -1,0 +1,243 @@
+{
+ "actions": [],
+ "autoname": "SCL-.YYYY.-.#####",
+ "creation": "2026-12-14 17:00:00",
+ "description": "A letter asking an employee to explain, in writing and by a due date, conduct alleged against them. Counted in the Weekly HR Report by issue date.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "department",
+  "designation",
+  "column_break_1",
+  "disciplinary_case",
+  "issue_date",
+  "response_due_date",
+  "issued_by",
+  "sec_allegation",
+  "subject",
+  "details",
+  "sec_response",
+  "response_received",
+  "response_date",
+  "column_break_2",
+  "outcome",
+  "response_summary",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.department",
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "label": "Department",
+   "options": "Department",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.designation",
+   "fieldname": "designation",
+   "fieldtype": "Link",
+   "label": "Designation",
+   "options": "Designation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "disciplinary_case",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Disciplinary Case",
+   "options": "Disciplinary Case"
+  },
+  {
+   "default": "Today",
+   "fieldname": "issue_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Issue Date",
+   "reqd": 1
+  },
+  {
+   "description": "The date by which the employee must answer in writing.",
+   "fieldname": "response_due_date",
+   "fieldtype": "Date",
+   "label": "Response Due Date",
+   "reqd": 1
+  },
+  {
+   "default": "__user",
+   "fieldname": "issued_by",
+   "fieldtype": "Link",
+   "label": "Issued By",
+   "options": "User"
+  },
+  {
+   "fieldname": "sec_allegation",
+   "fieldtype": "Section Break",
+   "label": "Allegation"
+  },
+  {
+   "description": "In one or two sentences: what the employee is alleged to have done, when and where.",
+   "fieldname": "subject",
+   "fieldtype": "Small Text",
+   "label": "Subject / Allegation",
+   "reqd": 1
+  },
+  {
+   "description": "Printed in the letter under the allegation.",
+   "fieldname": "details",
+   "fieldtype": "Text Editor",
+   "label": "Details"
+  },
+  {
+   "fieldname": "sec_response",
+   "fieldtype": "Section Break",
+   "label": "Response"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "response_received",
+   "fieldtype": "Check",
+   "label": "Response Received"
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "response_received",
+   "fieldname": "response_date",
+   "fieldtype": "Date",
+   "label": "Response Date",
+   "mandatory_depends_on": "response_received"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "Pending",
+   "fieldname": "outcome",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Outcome",
+   "options": "Pending\nAccepted – closed\nEscalated to case\nWarning issued"
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "response_received",
+   "fieldname": "response_summary",
+   "fieldtype": "Small Text",
+   "label": "Response Summary"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Show Cause Letter",
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-14 17:30:00",
+ "modified_by": "Administrator",
+ "module": "Upande Hr",
+ "name": "Show Cause Letter",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Group HR Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "employee_name,disciplinary_case",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "employee_name",
+ "track_changes": 1
+}

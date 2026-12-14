@@ -25,6 +25,8 @@ SUNDAY = add_days(MONDAY, 6)
 CASUAL_DESIGNATION = "_Test WHR Task Worker"
 MGMT_DESIGNATION = "_Test WHR Manager"
 HOLIDAY_LIST = "_Test WHR Sundays Off"
+SICK_LEAVE = "_Test WHR Sick"
+OTHER_LEAVE = "_Test WHR Annual"
 
 
 class TestWeeklyHRReport(IntegrationTestCase):
@@ -46,6 +48,9 @@ class TestWeeklyHRReport(IntegrationTestCase):
 					"holidays": [{"holiday_date": SUNDAY, "description": "Sunday", "weekly_off": 1}],
 				}
 			).insert()
+		for leave_type in (SICK_LEAVE, OTHER_LEAVE):
+			if not frappe.db.exists("Leave Type", leave_type):
+				frappe.get_doc({"doctype": "Leave Type", "leave_type_name": leave_type}).insert()
 
 		settings = frappe.get_single(figures.SETTINGS)
 		settings.set(
@@ -61,6 +66,7 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		settings.bed_length_m = 40
 		settings.show_formulas_on_print = 1
 		settings.set("exit_reason_map", [{"reason_for_leaving": "resigned", "report_as": "Resignation"}])
+		settings.set("sick_leave_types", [{"leave_type": SICK_LEAVE}])
 		settings.flags.ignore_permissions = True
 		settings.save()
 
@@ -141,6 +147,38 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		)
 		version.name = f"_T-WHR-V-{frappe.generate_hash(length=8)}"
 		version.db_insert()
+
+	def leave(self, employee, leave_type, from_date, to_date, status="Approved", half_day_date=None):
+		doc = frappe.new_doc("Leave Application")
+		doc.update(
+			{
+				"employee": employee,
+				"leave_type": leave_type,
+				"from_date": from_date,
+				"to_date": to_date,
+				"half_day": 1 if half_day_date else 0,
+				"half_day_date": half_day_date,
+				"status": status,
+				"docstatus": 1,
+				"company": self.company,
+			}
+		)
+		doc.name = f"_T-WHR-LA-{frappe.generate_hash(length=8)}"
+		doc.db_insert()
+
+	def show_cause(self, employee, issue_date, docstatus=1):
+		doc = frappe.new_doc("Show Cause Letter")
+		doc.update(
+			{
+				"employee": employee,
+				"issue_date": issue_date,
+				"response_due_date": add_days(issue_date, 3),
+				"subject": "Left the greenhouse without permission",
+				"docstatus": docstatus,
+			}
+		)
+		doc.name = f"_T-WHR-SCL-{frappe.generate_hash(length=8)}"
+		doc.db_insert()
 
 	def report(self, **values):
 		return frappe.get_doc(
@@ -247,7 +285,7 @@ class TestWeeklyHRReport(IntegrationTestCase):
 
 	def test_attendance_uses_holiday_list_and_flags_suspect_absences(self):
 		worker = self.employee("Worker")
-		exempt = self.employee("Exempt")
+		exempt = self.employee("Exempt", designation=MGMT_DESIGNATION)
 		gone = self.employee("Gone", status="Left", relieving_date=add_days(MONDAY, 2))
 		self.exempt = {exempt}
 		statuses = ["Present", "Present", "Half Day", "Work From Home", "Absent", "Present"]
@@ -260,18 +298,63 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		self.mark(gone, add_days(MONDAY, 3), "Absent")  # after relieving date: suspect
 
 		doc = self.fetched()
-		# Working days: worker 6 + exempt 6 (Sundays off) + gone Mon-Tue 2 = 14.
-		self.assertEqual(doc.att_working_days, 14)
-		self.assertEqual(doc.att_suspect, 3)
-		self.assertEqual(doc.att_expected, 13)  # less the exempt employee's Monday Absent
-		self.assertEqual(doc.att_present, 3.5 + 1 + 4 + 1)  # worker 4.5, exempt 4, gone 1
+		# Working days: worker 6 (Sundays off) + gone Mon-Tue 2 = 8. The exempt employee
+		# (the absence deduction's list) is out of every attendance figure.
+		self.assertEqual(doc.att_working_days, 8)
+		self.assertEqual(doc.att_suspect, 2)
+		self.assertEqual(doc.att_expected, 8)
+		self.assertEqual(doc.att_present, 3.5 + 1 + 1)  # worker 4.5 (half day, WFH), gone 1
 		self.assertEqual(doc.att_absent, 1)
-		self.assertEqual(doc.att_no_record, 2)  # exempt's Saturday, gone's Monday
-		self.assertAlmostEqual(doc.att_rate, doc.att_present * 100 / 13)
+		self.assertEqual(doc.att_no_record, 1)  # gone's Monday
+		self.assertAlmostEqual(doc.att_rate, doc.att_present * 100 / 8)
 		reasons = {(r.employee, getdate(r.date)): r.detail for r in doc.suspect_absences}
 		self.assertIn("Holiday", reasons[(worker, SUNDAY)])
-		self.assertIn("exempt", reasons[(exempt, MONDAY)])
 		self.assertIn("Not in post", reasons[(gone, add_days(MONDAY, 3))])
+		self.assertNotIn(exempt, {r.employee for r in doc.suspect_absences})
+
+		# ... but still in headcount, gender and category, and listed for HR to see.
+		self.assertEqual((doc.workforce_total, doc.mgmt_total), (2, 1))
+		self.assertEqual(doc.att_exempt, 1)
+		self.assertEqual(
+			[(r.employee, r.detail) for r in doc.exempt_from_attendance], [(exempt, MGMT_DESIGNATION)]
+		)
+		self.assertEqual(
+			json.loads(doc.formulas)["att_rate"],
+			"5.5 present \u00f7 8 expected working days \u00b7 1 exempt staff excluded",
+		)
+
+	def test_sick_days_from_approved_sick_leave_on_working_days(self):
+		worker = self.employee("Worker")
+		other = self.employee("Other")
+		# Thu to next Mon: Thu, Fri, Sat count; Sunday is off; Monday is next week.
+		self.leave(worker, SICK_LEAVE, add_days(MONDAY, 3), add_days(MONDAY, 7))
+		self.leave(
+			other, SICK_LEAVE, add_days(MONDAY, 1), add_days(MONDAY, 1), half_day_date=add_days(MONDAY, 1)
+		)
+		self.leave(other, SICK_LEAVE, add_days(MONDAY, 2), add_days(MONDAY, 2), status="Rejected")
+		self.leave(other, OTHER_LEAVE, add_days(MONDAY, 4), add_days(MONDAY, 4))
+		self.leave(other, SICK_LEAVE, add_days(MONDAY, -3), add_days(MONDAY, -1))  # the week before
+
+		doc = self.fetched()
+		self.assertEqual(doc.sick_days, 3 + 0.5)
+		self.assertTrue(
+			json.loads(doc.formulas)["sick_days"].startswith(f"Approved {SICK_LEAVE} applications, ")
+		)
+		self.assertNotIn("Sick days", [r.item for r in doc.hs_items])
+
+	def test_show_cause_letters_counted_by_issue_date(self):
+		worker = self.employee("Worker")
+		self.show_cause(worker, MONDAY)
+		self.show_cause(worker, SUNDAY)
+		self.show_cause(worker, add_days(SUNDAY, 1))  # next week
+		self.show_cause(worker, add_days(MONDAY, 2), docstatus=0)  # draft
+		self.show_cause(worker, add_days(MONDAY, 2), docstatus=2)  # cancelled
+
+		doc = self.fetched()
+		self.assertEqual(doc.show_cause_letters, 2)
+		self.assertTrue(
+			json.loads(doc.formulas)["show_cause_letters"].startswith("Show Cause Letter, issue date ")
+		)
 
 	# --- turnover ---------------------------------------------------------------------
 
@@ -308,7 +391,6 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		doc = self.report(
 			outsourced=[{"party": "Mutara operators", "male": 3, "female": 1}],
 			week_in_one_line="A steady week",
-			show_cause_letters=2,
 			ot_mutara_hours=4,
 			ot_mutara_cost=300,
 			canteen=[
@@ -328,7 +410,7 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		fetch_figures(doc.name)
 		doc = frappe.get_doc(figures.REPORT, doc.name)
 		self.assertEqual(doc.week_in_one_line, "A steady week")
-		self.assertEqual((doc.show_cause_letters, doc.warnings_issued), (2, 0))  # warnings: system only
+		self.assertEqual((doc.show_cause_letters, doc.warnings_issued), (0, 0))  # both from the system
 		self.assertEqual((doc.outsourced_total, doc.workforce_total), (4, 5))
 		self.assertEqual((doc.hs_items[0].count, doc.rag[0].status), (3, "Green"))
 		self.assertEqual([a.highlight for a in doc.actions], ["Fill vacancy"])
