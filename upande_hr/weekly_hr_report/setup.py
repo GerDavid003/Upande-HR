@@ -11,12 +11,18 @@ DEFAULT_RULES = (
 	{"match_field": "Designation", "match_value": "Task Worker", "category": CASUAL},
 	{"match_field": "Any", "match_value": None, "category": MANAGEMENT},
 )
+# The deck's four exit reasons, keyed by Reason for Leaving as typed on Employee records.
+DEFAULT_EXIT_REASONS = (
+	("Resigned", "Resignation (better pay/contract)"),
+	("Dismissed", "Dismissal / disciplinary"),
+	("End of contract", "End of contract"),
+	("Deserted", "Absconded / no-show"),
+	("Desserted", "Absconded / no-show"),
+	("Absconded", "Absconded / no-show"),
+)
+# Only what no other record holds: every figure is read from the system.
 DEFAULTS = {
-	"daily_bed_target": 36,
 	"bed_length_m": 41.5,
-	"target_cost_per_metre": 9.64,
-	"default_daily_wage": 400,
-	"default_ot_rate": 75,
 }
 
 
@@ -33,6 +39,8 @@ def seed_settings():
 		for rule in DEFAULT_RULES:
 			settings.append("category_map", rule)
 		changed = True
+	if seed_exit_reasons(settings):
+		changed = True
 	if not settings.bed_making_task:
 		task = frappe.db.get_value("Task", {"subject": "Bed Making"}, "name", order_by="creation")
 		if task:
@@ -41,3 +49,12 @@ def seed_settings():
 	if changed:
 		settings.flags.ignore_permissions = True
 		settings.save()
+
+
+def seed_exit_reasons(settings) -> bool:
+	"""Fill an empty exit reason map with the deck's four reasons; HR's own map is kept."""
+	if settings.get("exit_reason_map"):
+		return False
+	for reason, report_as in DEFAULT_EXIT_REASONS:
+		settings.append("exit_reason_map", {"reason_for_leaving": reason, "report_as": report_as})
+	return True

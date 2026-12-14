@@ -43,39 +43,100 @@ HS_ITEMS = (
 	"Workplace accidents",
 	"Near misses",
 	"PPE / safety inspections",
-	"Toolbox talks",
+	"Safety training / toolbox talks",
 	"Welfare matters outstanding",
 	"LTI days",
 	"Sick days",
 )
+# H&S rows that print on the ER and H&S page; the others print on the action tracker page.
+HS_TABLE_ITEMS = HS_ITEMS[:6]
+WORKPLACE_ACCIDENTS = "Workplace accidents"
 RAG_AREAS = ("Workforce", "Productivity", "Labour Cost", "Emp. Relations", "Health & Safety", "Compliance")
+CANTEEN_MEALS = ("Lunch", "Uji")
 
-SETTINGS_SNAPSHOT = (
-	"bed_making_task",
-	"daily_bed_target",
-	"bed_length_m",
-	"target_cost_per_metre",
-	"default_ot_rate",
-	"default_daily_wage",
-	"weekly_casual_wage_budget",
-	"weekly_ot_budget",
-	"weekly_canteen_budget",
-)
+ENTERED = "Entered"
+ENTERED_BY_HR = "entered by HR"
+NOT_RECORDED = "Not recorded"
+OTHER_REASON = "Other"
+RATE_NOT_SET = "rate not set"
 
-# (label, fieldname, kind) for the Trend table. kind: int, pct, money, num
+WM_SETTINGS = "Work Management Settings"
+WM_PLANNER = "Work Management Planner"
+
+SETTINGS_SNAPSHOT = ("bed_making_task", "bed_length_m")
+
+
+def tr(label, fields, render, formula_key=None):
+	return frappe._dict(label=label, fields=fields, render=render, formula_key=formula_key)
+
+
+def _pct_of(value, whole):
+	return pct_text(value) if flt(whole) else "—"
+
+
+# The deck's trend rows, read from each week's saved report. {rate} is this week's OT rate label.
 TREND = (
-	("Own staff", "own_total", "int"),
-	("Total workforce", "workforce_total", "int"),
-	("Attendance rate", "att_rate", "pct"),
-	("Exits", "exits_total", "int"),
-	("Cumulative exits", "cumulative_exits", "int"),
-	("Beds achievement", "beds_achievement", "pct"),
-	("Metres delivered", "metres_actual", "num"),
-	("Total labour cost (KSh)", "total_labour_cost", "money"),
-	("Cost per metre (KSh)", "cost_per_metre", "money"),
-	("OT hours", "ot_total_hours", "num"),
-	("Disciplinary outstanding", "disc_outstanding", "int"),
-	("Warnings issued", "warnings_issued", "int"),
+	tr(
+		"Establishment (expected workforce)",
+		("establishment", "establishment_short"),
+		lambda r: "\u2014" if cint(r.establishment_short) else str(cint(r.establishment)),
+		"establishment",
+	),
+	tr(
+		"Actual headcount in post",
+		("workforce_total",),
+		lambda r: str(cint(r.workforce_total)),
+		"workforce_total",
+	),
+	tr("Attendance rate (%) (working days only)", ("att_rate",), lambda r: pct_text(r.att_rate), "att_rate"),
+	tr(
+		"Employee exits (% of {basis})",
+		("exits_total", "exits_pct_establishment", "establishment", "workforce_total"),
+		lambda r: f"{cint(r.exits_total)} ({_pct_of(r.exits_pct_establishment, cint(r.establishment) or cint(r.workforce_total))})",
+		"exits_pct_establishment",
+	),
+	tr(
+		"Bed-making target achievement (%)",
+		("beds_achievement",),
+		lambda r: pct_text(r.beds_achievement),
+		"beds_achievement",
+	),
+	tr(
+		"Labour cost per metre \u2013 actual vs target (KSh)",
+		("cost_per_metre", "target_cost_per_metre"),
+		lambda r: f"{money(r.cost_per_metre)} / {money(r.target_cost_per_metre)}",
+		"cost_per_metre",
+	),
+	tr(
+		"Total labour cost \u2013 wages, OT & canteen (KSh)",
+		("total_labour_cost",),
+		lambda r: money(r.total_labour_cost),
+		"total_labour_cost",
+	),
+	tr(
+		"Overtime hours & cost \u2013 Altura ({rate})",
+		("ot_altura_hours", "ot_altura_cost"),
+		lambda r: f"{number(r.ot_altura_hours)} h / {money(r.ot_altura_cost)}",
+		"ot_altura_cost",
+	),
+	tr(
+		"Overtime hours \u2013 Mutara",
+		("ot_mutara_hours",),
+		lambda r: f"{number(r.ot_mutara_hours)} h",
+		"ot_mutara_hours",
+	),
+	tr(
+		"Weekly canteen cost \u2013 lunch & uji (KSh)",
+		("canteen_total",),
+		lambda r: money(r.canteen_total),
+		"canteen_total",
+	),
+	tr(
+		"Disciplinary / Warnings / Safety incidents",
+		("disc_opened", "warnings_issued", "safety_incidents"),
+		lambda r: f"{cint(r.disc_opened)} / {cint(r.warnings_issued)} / {cint(r.safety_incidents)}",
+		"er_trend",
+	),
 )
 
 
@@ -91,11 +152,36 @@ def pct(part, whole) -> float:
 	return flt(part) * 100.0 / flt(whole) if flt(whole) else 0.0
 
 
+def money(value) -> str:
+	return f"{flt(value):,.2f}"
+
+
+def number(value) -> str:
+	"""1,234.5 / 400 / 0.25: two decimals at most, trailing zeros dropped."""
+	text = f"{flt(value):,.2f}"
+	return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def pct_text(value) -> str:
+	return f"{flt(value):.2f}%"
+
+
+def week_text(start, end) -> str:
+	start, end = getdate(start), getdate(end)
+	if start.month == end.month:
+		return f"{start.day}\u2013{end.day} {end.strftime('%b')}"
+	return f"{start.day} {start.strftime('%b')}\u2013{end.day} {end.strftime('%b')}"
+
+
+def dq(issue_text, detail, employee=None, employee_name=None, date=None) -> dict:
+	return issue(employee, employee_name, date, issue_text, detail)
+
+
 # ------------------------------------------------------------------------------ fetch
 
 
 def fetch(doc) -> None:
-	"""Recompute every auto field of `doc` (not saved here)."""
+	"""Recompute every system figure of `doc` (not saved here). Entered values are kept."""
 	settings = frappe.get_single(SETTINGS)
 	for fieldname in SETTINGS_SNAPSHOT:
 		doc.set(fieldname, settings.get(fieldname))
@@ -110,33 +196,55 @@ def fetch(doc) -> None:
 	set_deployment(doc, ctx)
 	set_labour_cost(doc, ctx, work)
 	set_employee_relations(doc, ctx)
+	doc.set("data_quality", ctx.data_quality)
+	doc.formulas = json.dumps(ctx.formulas, ensure_ascii=False, sort_keys=True)
 	doc.figures_fetched_on = now_datetime()
 
 
 class Context:
-	"""The week, the employees and their exit dates, shared by every section."""
+	"""The week, the employees and their exit dates, shared by every section. Sections add
+	the captions of figures only Fetch knows how to build (`formulas`) and source gaps
+	(`data_quality`)."""
 
 	def __init__(self, doc, settings):
 		self.company = doc.company
 		self.start = getdate(doc.week_start)
 		self.end = add_days(self.start, 6)
 		self.dates = [add_days(self.start, i) for i in range(7)]
+		self.week = week_text(self.start, self.end)
 		self.rules = list(settings.category_map or [])
 		self.excluded = {r.employee for r in settings.excluded_employees or [] if r.employee}
 		self.cumulative_from = (
 			getdate(settings.cumulative_exits_from) if settings.cumulative_exits_from else None
+		)
+		self.reason_map = {
+			(r.reason_for_leaving or "").strip().lower(): (r.report_as or "").strip()
+			for r in settings.get("exit_reason_map") or []
+			if (r.reason_for_leaving or "").strip() and (r.report_as or "").strip()
+		}
+		self.reason_labels = list(
+			dict.fromkeys(
+				(r.report_as or "").strip()
+				for r in settings.get("exit_reason_map") or []
+				if (r.report_as or "").strip()
+			)
 		)
 		self.employees = [e for e in get_employees(self.company) if e.name not in self.excluded]
 		self.by_name = {e.name: e for e in self.employees}
 		self.exits = get_exit_dates(self.employees)
 		for e in self.employees:
 			e.category = categorise(e, self.rules)
+		self.formulas = {}
+		self.data_quality = []
 
 	def in_post(self, employee, date) -> bool:
 		return in_post(employee, date, self.exits)
 
 	def in_post_on_end(self) -> list:
 		return [e for e in self.employees if self.in_post(e, self.end)]
+
+	def note(self, issue_text, detail, **kw):
+		self.data_quality.append(dq(issue_text, detail, **kw))
 
 
 def employee_filters(company: str) -> dict:
@@ -288,6 +396,44 @@ def set_establishment(doc, ctx: Context) -> None:
 		],
 	)
 
+	doc.establishment, plans = get_establishment(ctx.company, ctx.end)
+	if plans:
+		ctx.formulas["establishment_plans"] = (
+			" + ".join(f"{name}: {cint(n)}" for name, n in plans) + " positions"
+		)
+	else:
+		ctx.formulas["establishment_plans"] = _("no submitted Staffing Plan covers {0}").format(
+			ctx.end.strftime("%d %b")
+		)
+		ctx.note(
+			_("No establishment"),
+			_("No submitted Staffing Plan of {0} covers {1}.").format(ctx.company, ctx.end),
+		)
+	headcount = cint(doc.own_total) + sum(cint(r.male) + cint(r.female) for r in doc.get("outsourced") or [])
+	if plans and cint(doc.establishment) < headcount:
+		ctx.note(
+			_("Establishment below headcount"),
+			_(
+				"Staffing Plan positions ({0}) are fewer than the actual headcount in post ({1}): the plan may list only new positions. Establishment prints as \u2014 and exits % uses the headcount."
+			).format(cint(doc.establishment), headcount),
+		)
+
+
+def get_establishment(company: str, date) -> tuple:
+	"""(positions, [(plan, positions)]) over submitted Staffing Plans covering `date`."""
+	if not (has_doctype("Staffing Plan") and has_doctype("Staffing Plan Detail")):
+		return 0, []
+	plans = frappe.db.sql(
+		"""select sp.name, sum(d.number_of_positions) as n
+		from `tabStaffing Plan` sp
+		join `tabStaffing Plan Detail` d on d.parent = sp.name and d.parenttype = 'Staffing Plan'
+		where sp.docstatus = 1 and sp.company = %s and sp.from_date <= %s and sp.to_date >= %s
+		group by sp.name order by sp.from_date, sp.name""",
+		(company, date, date),
+		as_list=True,
+	)
+	return sum(cint(n) for _name, n in plans), [(name, cint(n)) for name, n in plans]
+
 
 # ------------------------------------------------------------------------------ movement
 
@@ -307,7 +453,9 @@ def set_movement(doc, ctx: Context) -> None:
 		e = ctx.by_name[name]
 		if ctx.start <= exit_.date <= ctx.end:
 			exits_by_cat[e.category] += 1
-			rows.append(movement_row("Exit", e, exit_.date, exit_.source))
+			row = movement_row("Exit", e, exit_.date, exit_.source)
+			row["reason_group"] = reason_group(row["reason"], ctx.reason_map)
+			rows.append(row)
 		if exit_.date <= ctx.end and (not ctx.cumulative_from or exit_.date >= ctx.cumulative_from):
 			cumulative += 1
 
@@ -316,6 +464,14 @@ def set_movement(doc, ctx: Context) -> None:
 	doc.exits_casual = exits_by_cat[CASUAL]
 	doc.exits_other = exits_by_cat[OTHER]
 	doc.exits_total = sum(exits_by_cat.values())
+	doc.exit_reason_labels = "\n".join(ctx.reason_labels)
+	ctx.formulas["exits_total"] = _("exit date {0}: Relieving Date, else when set Inactive").format(ctx.week)
+	ctx.formulas["cumulative_exits"] = (
+		_("exits {0} to {1}").format(ctx.cumulative_from.strftime("%d %b %Y"), ctx.end.strftime("%d %b"))
+		if ctx.cumulative_from
+		else _("all exits to {0}").format(ctx.end.strftime("%d %b"))
+	)
+	ctx.formulas["joiners"] = _("Date of Joining {0}").format(ctx.week)
 	doc.cumulative_exits = cumulative
 	doc.cumulative_from = ctx.cumulative_from
 	doc.set("movements", sorted(rows, key=lambda r: (r["movement"], str(r["date"]), r["employee"])))
@@ -333,6 +489,14 @@ def set_movement(doc, ctx: Context) -> None:
 			if exit_.source != RELIEVING_DATE and (exit_.date is None or exit_.date <= ctx.end)
 		],
 	)
+
+
+def reason_group(reason, reason_map) -> str:
+	"""The report's exit reason for an Employee Reason for Leaving (Other when unmapped)."""
+	reason = (reason or "").strip()
+	if not reason:
+		return NOT_RECORDED
+	return reason_map.get(reason.lower()) or OTHER_REASON
 
 
 def movement_row(kind, employee, date, source=None) -> dict:
@@ -570,6 +734,21 @@ def set_recruitment(doc, ctx: Context) -> None:
 		else:
 			doc.days_to_fill_basis = _("No opening closed in the 12 months to the week end")
 
+	week = ctx.week
+	ctx.formulas.update(
+		{
+			"applications_received": _("Job Applicant created {0}").format(week),
+			"interviews_held": _("Interview scheduled {0}, not cancelled").format(week),
+			"offers": _("Job Offer dated {0}; accepted = now Accepted").format(week),
+			"avg_days_to_fill": _(
+				"Closed On \u2212 Posted On, Job Openings closed in the 12 months to {0}"
+			).format(end.strftime("%d %b")),
+			"vacancies": _("open Job Openings + Staffing Plan vacancies covering {0}").format(
+				end.strftime("%d %b")
+			),
+		}
+	)
+
 
 def opening_stage(opening: str) -> str:
 	offers = 0
@@ -611,6 +790,43 @@ def get_work_actuals(start, end) -> list:
 	)
 
 
+def get_planned_beds(company, task, dates) -> tuple:
+	"""({date: planned beds}, total quantity, total mandays) from submitted Work Management
+	Planners for `task` that touch `dates`.
+
+	A one-day planner plans its Quantity on that day. A planner over several days spreads its
+	Quantity evenly over its Working Days (every day of the range, or Mon-Sat first when the
+	range has more days than Working Days). The quantity and mandays totals cover only the
+	planners' share in the week and give the planned beds per person per day.
+	"""
+	planned = defaultdict(float)
+	if not (task and has_doctype(WM_PLANNER)):
+		return planned, 0.0, 0.0
+	start, end = dates[0], dates[-1]
+	filters = {"task": task, "docstatus": 1, "from_date": ("<=", end), "to_date": (">=", start)}
+	if has_column(WM_PLANNER, "company"):
+		filters["company"] = company
+	quantity = mandays = 0.0
+	for p in frappe.get_all(
+		WM_PLANNER,
+		filters=filters,
+		fields=["from_date", "to_date", "working_days", "quantity", "people_per_day", "person_days"],
+	):
+		span = [add_days(p.from_date, i) for i in range(date_diff(p.to_date, p.from_date) + 1)]
+		working = cint(p.working_days) or len(span)
+		if working < len(span):
+			span = ([d for d in span if d.weekday() != 6] + [d for d in span if d.weekday() == 6])[:working]
+		per_day = flt(p.quantity) / len(span) if span else 0
+		people = flt(p.person_days) / len(span) if flt(p.person_days) and span else flt(p.people_per_day)
+		for date in span:
+			date = getdate(date)
+			if start <= date <= end:
+				planned[date] += per_day
+				quantity += per_day
+				mandays += people
+	return planned, quantity, mandays
+
+
 def set_bed_making(doc, ctx: Context, work) -> None:
 	task = doc.bed_making_task
 	beds, reasons = defaultdict(float), defaultdict(set)
@@ -620,27 +836,54 @@ def set_bed_making(doc, ctx: Context, work) -> None:
 			beds[date] += flt(w.actual_quantity)
 			if w.short_reason:
 				reasons[date].add(w.short_reason.strip())
+	planned, quantity, mandays = get_planned_beds(ctx.company, task, ctx.dates)
+	doc.bed_daily_target = flt(quantity / mandays, 2) if mandays else 0
+	ctx.formulas["bed_daily_target"] = (
+		f"{number(quantity)} planned beds ÷ {number(mandays)} mandays" if mandays else _("no Planner")
+	)
 
-	manual = {getdate(r.date): r for r in doc.get("bed_days") or [] if r.date}
+	kept = {getdate(r.date): r for r in doc.get("bed_days") or [] if r.date}
 	rows = []
 	for date in ctx.dates:
-		if date.weekday() == 6 and not beds.get(date):
+		if date.weekday() == 6 and not beds.get(date) and not planned.get(date):
 			continue
-		kept = manual.get(date)
+		row = kept.get(date)
 		system_reason = "; ".join(sorted(reasons.get(date, ())))
 		rows.append(
 			{
 				"date": date,
 				"day": date.strftime("%a"),
-				"target_beds": cint(doc.daily_bed_target),
-				"expected_override": cint(kept.expected_override) if kept else 0,
-				"non_working": cint(kept.non_working) if kept else 0,
+				"expected_beds": flt(planned.get(date, 0), 2),
 				"actual_beds": beds.get(date, 0),
-				"reason": (kept.reason if kept and kept.reason else system_reason) or None,
+				"reason": (row.reason if row and row.reason else system_reason) or None,
 				"system_reason": system_reason or None,
 			}
 		)
 	doc.set("bed_days", rows)
+
+	if not task:
+		ctx.note(_("No bed-making Task"), _("Set the Bed-making Task in Weekly HR Report Settings."))
+		return
+	worked = [r for r in rows if r["expected_beds"] or r["actual_beds"]]
+	if not any(r["expected_beds"] for r in rows):
+		ctx.note(
+			_("No bed-making plan"),
+			_("No submitted Work Management Planner for {0} in the week.").format(task),
+		)
+	elif worked and all(flt(r["expected_beds"]) == flt(r["actual_beds"]) for r in worked):
+		ctx.note(
+			_("Plan equals actual every day"),
+			_(
+				"Planner Quantity equals the beds on Actuals on every bed-making day: achievement is 100% by construction."
+			),
+		)
+	for r in rows:
+		if r["actual_beds"] and not r["expected_beds"]:
+			ctx.note(
+				_("Beds made without a plan"),
+				_("{0} beds on Actuals, no Planner.").format(number(r["actual_beds"])),
+				date=r["date"],
+			)
 
 
 def set_deployment(doc, ctx: Context) -> None:
@@ -676,28 +919,105 @@ def set_deployment(doc, ctx: Context) -> None:
 # ------------------------------------------------------------------------------ labour cost
 
 
+def get_wm_settings() -> frappe._dict:
+	"""The Work Management Settings values the report reads (zeros without work_management)."""
+	out = frappe._dict(current_daily_wage=0, pay_weekly_off_on_full_attendance=0, weekly_off_bonus_amount=0)
+	if not has_doctype(WM_SETTINGS):
+		return out
+	meta = frappe.get_meta(WM_SETTINGS)
+	for fieldname in out:
+		if meta.has_field(fieldname):
+			out[fieldname] = frappe.db.get_single_value(WM_SETTINGS, fieldname) or 0
+	return out
+
+
+def rate_breakdown(counts: dict) -> str:
+	"""{rate: n} -> "(50 x 400) + (1 x 2,300)", highest count first."""
+	parts = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+	return " + ".join(f"({n} \u00d7 {number(rate)})" for rate, n in parts)
+
+
 def set_labour_cost(doc, ctx: Context, work) -> None:
+	wm = get_wm_settings()
+	casuals = [e for e in ctx.in_post_on_end() if e.category == CASUAL]
+	wages = {e.name: flt(e.get("custom_daily_wage")) for e in ctx.employees}
+
+	# Daily casual baseline: each casual in post at their own Employee Daily Wage.
+	by_rate = defaultdict(int)
+	for e in casuals:
+		by_rate[wages[e.name]] += 1
+		if not wages[e.name]:
+			ctx.note(
+				_("No daily wage"),
+				_("Casual in post with no Daily Wage on the Employee."),
+				employee=e.name,
+				employee_name=e.employee_name,
+			)
+	doc.casual_daily_baseline = sum(rate * n for rate, n in by_rate.items())
+	doc.week_estimate = flt(doc.casual_daily_baseline) * 7
+	doc.month_estimate = flt(doc.casual_daily_baseline) * 30
+	ctx.formulas["casual_daily_baseline"] = rate_breakdown(by_rate) or _("no casuals in post")
+
+	# The daily wage the target cost per metre is built on.
+	if flt(wm.current_daily_wage):
+		doc.daily_wage = flt(wm.current_daily_wage)
+		doc.daily_wage_source = _("Work Management Settings Current Daily Wage")
+	else:
+		common = sorted(((n, rate) for rate, n in by_rate.items() if rate), reverse=True)
+		doc.daily_wage = common[0][1] if common else 0
+		doc.daily_wage_source = _("Most common Employee Daily Wage of casuals in post ({0} of {1})").format(
+			common[0][0] if common else 0, len(casuals)
+		)
+		if has_doctype(WM_SETTINGS):
+			ctx.note(
+				_("WM daily wage not set"),
+				_(
+					"Work Management Settings Current Daily Wage is 0 (no Work Task Rate has a Daily Wage Basis); used the most common casual Daily Wage, {0}."
+				).format(number(doc.daily_wage)),
+			)
+
+	# Actual wages: Work Management Actuals rows counted in payroll.
 	paid = [w for w in work if cint(w.count_in_payroll)]
 	doc.casual_wages = sum(flt(w.amount) for w in paid)
-	doc.casual_wage_days = len(paid)
+	days = {(w.employee, getdate(w.work_date)) for w in paid}
+	doc.casual_wage_days = len(days)
 	doc.bed_maker_wages = sum(
 		flt(w.amount) for w in paid if doc.bed_making_task and w.task == doc.bed_making_task
 	)
+	days_by_rate = defaultdict(int)
+	for employee, _date in days:
+		days_by_rate[wages.get(employee, 0)] += 1
 
+	# Paid rest day: WM pays one off day per casual who worked in the week, at a flat amount.
 	worked = {w.employee for w in paid}
 	rest_day = [e for e in ctx.employees if e.name in worked and e.category == CASUAL]
-	doc.rest_day_casuals = len(rest_day)
-	# Every casual's paid rest day is at the flat current daily wage, whatever their own
-	# rate (e.g. the electrician's 2,300 applies only to days actually worked).
-	doc.rest_day_amount = len(rest_day) * flt(doc.default_daily_wage)
+	pays_off_day = cint(wm.pay_weekly_off_on_full_attendance)
+	doc.rest_day_casuals = len(rest_day) if pays_off_day else 0
+	doc.rest_day_rate = flt(wm.weekly_off_bonus_amount) if pays_off_day else 0
+	doc.rest_day_amount = doc.rest_day_casuals * flt(doc.rest_day_rate)
+	work_part = " + ".join(
+		f"{n} days @ {number(rate)}" for rate, n in sorted(days_by_rate.items(), key=lambda kv: -kv[1])
+	)
+	ctx.formulas["wage_days"] = work_part
+	ctx.formulas["rest_days"] = (
+		f"{doc.rest_day_casuals} rest days @ {number(doc.rest_day_rate)} (WM weekly off-day amount)"
+		if pays_off_day
+		else _("WM does not pay the weekly off day")
+	)
 
-	doc.ot_altura_hours, doc.ot_altura_cost = get_overtime(ctx, flt(doc.default_ot_rate))
+	set_overtime(doc, ctx)
 	set_canteen(doc, ctx)
 
 
-def get_overtime(ctx: Context, default_rate: float) -> tuple:
+def set_overtime(doc, ctx: Context) -> None:
+	"""Approved hours on submitted Bulk Overtime, priced as HRMS prices a Fixed Hourly Rate
+	Overtime Type: hours x hourly rate x standard multiplier. A type with no hourly rate is
+	priced at 0 and reported, never given a default."""
+	doc.ot_altura_hours = doc.ot_altura_cost = doc.ot_altura_rate = 0
+	doc.ot_rate_label = _("no overtime this week")
 	if not (has_doctype("Bulk Overtime") and has_doctype("Bulk Overtime Entry")):
-		return 0.0, 0.0
+		ctx.formulas["ot_altura_cost"] = doc.ot_rate_label
+		return
 	rows = frappe.db.sql(
 		"""select e.employee, e.approved_hours, e.overtime_type
 		from `tabBulk Overtime Entry` e join `tabBulk Overtime` b on b.name = e.parent
@@ -705,35 +1025,75 @@ def get_overtime(ctx: Context, default_rate: float) -> tuple:
 		(ctx.company, ctx.start, ctx.end),
 		as_dict=True,
 	)
-	rates = {}
-	if has_column("Overtime Type", "hourly_rate"):
-		rates = dict(frappe.get_all("Overtime Type", fields=["name", "hourly_rate"], as_list=True))
-	hours = cost = 0.0
+	types = {}
+	if has_doctype("Overtime Type"):
+		meta = frappe.get_meta("Overtime Type")
+		fields = ["name"] + [
+			f
+			for f in ("hourly_rate", "standard_multiplier", "overtime_calculation_method")
+			if meta.has_field(f)
+		]
+		types = {t.name: t for t in frappe.get_all("Overtime Type", fields=fields)}
+
+	hours_by_type = defaultdict(float)
+	cost = 0.0
 	for r in rows:
 		if r.employee in ctx.excluded:
 			continue
 		h = flt(r.approved_hours)
-		hours += h
-		cost += h * (flt(rates.get(r.overtime_type)) or default_rate)
-	return flt(hours, 2), flt(cost, 2)
+		t = types.get(r.overtime_type) or frappe._dict()
+		hours_by_type[r.overtime_type] += h
+		cost += h * flt(t.hourly_rate) * (flt(t.standard_multiplier) or 1)
+	doc.ot_altura_hours = flt(sum(hours_by_type.values()), 2)
+	doc.ot_altura_cost = flt(cost, 2)
+	if not hours_by_type:
+		ctx.formulas["ot_altura_cost"] = doc.ot_rate_label
+		return
+
+	main = max(hours_by_type, key=hours_by_type.get)
+	t = types.get(main) or frappe._dict()
+	multiplier = flt(t.standard_multiplier) or 1
+	doc.ot_altura_rate = flt(t.hourly_rate) * multiplier
+	doc.ot_rate_label = (
+		f"{number(multiplier)}\u00d7 @ KSh {money(doc.ot_altura_rate)}/hr"
+		if doc.ot_altura_rate
+		else f"{number(multiplier)}\u00d7 @ {RATE_NOT_SET}"
+	)
+	ctx.formulas["ot_altura_cost"] = " + ".join(
+		f"{number(h)} h \u00d7 "
+		+ (
+			f"KSh {money(types[name].hourly_rate)} \u00d7 {number(flt(types[name].standard_multiplier) or 1)}"
+			if name in types and flt(types[name].hourly_rate)
+			else f"({name or _('no type')}: {RATE_NOT_SET})"
+		)
+		for name, h in sorted(hours_by_type.items())
+	)
+	for name, h in sorted(hours_by_type.items()):
+		if not (name in types and flt(types[name].hourly_rate)):
+			ctx.note(
+				_("OT rate not set"),
+				_(
+					"Overtime Type {0} has no Hourly Rate: {1} h priced at 0. Set its Hourly Rate (Fixed Hourly Rate); HRMS pays hours \u00d7 Hourly Rate \u00d7 Standard Multiplier."
+				).format(name or _("(none)"), number(h)),
+			)
 
 
 def set_canteen(doc, ctx: Context) -> None:
-	"""Daily Meal Cost x Meal Checkin pax when the week has Daily Meal Cost; else manual rows stay."""
-	meals = []
+	"""Fill each canteen row from Daily Meal Cost (cost per pax) and Meal Checkin (pax per day,
+	days) when they hold the week, matching the row's meal to their meal type by name. A row
+	the system has nothing for keeps what HR entered."""
+	costs = defaultdict(list)  # meal -> [(date, cost)]
 	if has_doctype("Daily Meal Cost") and has_doctype("Daily Meal Cost Item"):
-		meals = frappe.db.sql(
-			"""select m.date, i.meal_type, i.cost_per_meal
+		company = "and m.company = %(company)s" if has_column("Daily Meal Cost", "company") else ""
+		for m in frappe.db.sql(
+			f"""select m.date, i.meal_type, i.cost_per_meal
 			from `tabDaily Meal Cost` m join `tabDaily Meal Cost Item` i on i.parent = m.name
-			where m.docstatus < 2 and m.company = %s and m.date between %s and %s""",
-			(ctx.company, ctx.start, ctx.end),
+			where m.docstatus < 2 and m.date between %(start)s and %(end)s {company}""",
+			{"company": ctx.company, "start": ctx.start, "end": ctx.end},
 			as_dict=True,
-		)
-	if not meals:
-		doc.canteen_source = _("Manual")
-		return
-
-	pax = defaultdict(int)
+		):
+			costs[(m.meal_type or "").strip().lower()].append((getdate(m.date), flt(m.cost_per_meal)))
+	pax = defaultdict(dict)  # meal -> {date: n}
 	if has_doctype("Meal Checkin"):
 		for r in frappe.db.sql(
 			"""select date(time) as d, log_type, count(*) as n from `tabMeal Checkin`
@@ -741,31 +1101,38 @@ def set_canteen(doc, ctx: Context) -> None:
 			(f"{ctx.start} 00:00:00", f"{ctx.end} 23:59:59"),
 			as_dict=True,
 		):
-			pax[(getdate(r.d), r.log_type)] = cint(r.n)
+			pax[(r.log_type or "").strip().lower()][getdate(r.d)] = cint(r.n)
 
-	totals = defaultdict(lambda: {"pax": 0, "days": set(), "amount": 0.0})
-	for m in meals:
-		n = pax.get((getdate(m.date), m.meal_type), 0)
-		t = totals[m.meal_type]
-		t["pax"] += n
-		t["days"].add(getdate(m.date))
-		t["amount"] += n * flt(m.cost_per_meal)
-
-	rows = [r for r in doc.get("canteen") or [] if not r.is_auto]
-	for meal, t in sorted(totals.items()):
-		days = len(t["days"])
-		rows.append(
-			{
-				"meal": meal,
-				"pax_per_day": flt(t["pax"] / days, 2) if days else 0,
-				"days": days,
-				"cost_per_pax": flt(t["amount"] / t["pax"], 2) if t["pax"] else 0,
-				"amount": flt(t["amount"], 2),
-				"is_auto": 1,
-			}
+	rows = {(r.meal_type or "").strip().lower(): r for r in doc.get("canteen") or []}
+	for meal in sorted(set(costs) | set(pax)):
+		if meal and meal not in rows:
+			rows[meal] = doc.append("canteen", {"meal_type": meal.title()})
+	for meal, row in rows.items():
+		sources = []
+		counts = pax.get(meal) or {}
+		if counts:
+			row.days = len(counts)
+			row.pax_per_day = flt(sum(counts.values()) / len(counts), 2)
+			sources.append("Meal Checkin")
+		if costs.get(meal):
+			by_date = costs[meal]
+			if counts:
+				# Each day's checkins at that day's cost; days with no cost record at the average.
+				average = sum(c for _d, c in by_date) / len(by_date)
+				day_cost = dict(by_date)
+				row.total_cost = flt(sum(n * day_cost.get(d, average) for d, n in counts.items()), 2)
+			else:
+				row.total_cost = flt(
+					sum(c for _d, c in by_date) / len(by_date) * flt(row.pax_per_day) * cint(row.days), 2
+				)
+			sources.append("Daily Meal Cost")
+		row.source = " / ".join(sources) if sources else ENTERED
+	unsourced = [m for m in CANTEEN_MEALS if m.lower() not in costs and m.lower() not in pax]
+	if unsourced:
+		ctx.note(
+			_("Canteen entered by HR"),
+			_("No Meal Checkin or Daily Meal Cost for {0} in the week.").format(", ".join(unsourced)),
 		)
-	doc.set("canteen", rows)
-	doc.canteen_source = _("Daily Meal Cost x Meal Checkin")
 
 
 # ------------------------------------------------------------------------------ employee relations
@@ -825,20 +1192,32 @@ def set_employee_relations(doc, ctx: Context) -> None:
 				"Employee Grievance", {"resolution_date": ("between", [start, end]), "docstatus": ("<", 2)}
 			)
 
-	doc.warnings_auto = 0
+	doc.warnings_issued = 0
 	if has_doctype("Disciplinary Warning") and has_column("Disciplinary Warning", "issue_date"):
 		filters = {"issue_date": ("between", [start, end]), "docstatus": ("<", 2)}
 		if ctx.excluded and has_column("Disciplinary Warning", "employee"):
 			filters["employee"] = ("not in", list(ctx.excluded))
-		doc.warnings_auto = frappe.db.count("Disciplinary Warning", filters)
+		doc.warnings_issued = frappe.db.count("Disciplinary Warning", filters)
+
+	week = ctx.week
+	ctx.formulas.update(
+		{
+			"disc_opened": _("Disciplinary Case: date reported / closed on {0}").format(week),
+			"disc_outstanding": _("Disciplinary Case reported by {0}, not closed").format(
+				end.strftime("%d %b")
+			),
+			"grievances": _("Employee Grievance: date / resolution date {0}").format(week),
+			"warnings_issued": _("Disciplinary Warning, issue date {0}").format(week),
+		}
+	)
 
 
 # ------------------------------------------------------------------------------ totals (every save)
 
 
 def compute_totals(doc) -> None:
-	"""Derive totals and ratios from the stored auto and manual values."""
-	# Workforce
+	"""Derive totals, ratios and their print captions from the stored system and entered values."""
+	# Headcount
 	out_m = out_f = 0
 	for r in doc.get("outsourced") or []:
 		r.total = cint(r.male) + cint(r.female)
@@ -856,57 +1235,165 @@ def compute_totals(doc) -> None:
 	# Movement
 	doc.weekly_turnover = pct(doc.exits_total, doc.workforce_total)
 	doc.cumulative_turnover = pct(doc.cumulative_exits, doc.workforce_total)
+	# A Staffing Plan below the headcount (it lists only new positions) or missing is no
+	# establishment: it prints as a dash and exits % uses the headcount in post.
+	doc.establishment_short = cint(
+		cint(doc.establishment) < cint(doc.workforce_total) or not cint(doc.establishment)
+	)
+	doc.exits_pct_establishment = pct(
+		doc.exits_total, doc.workforce_total if doc.establishment_short else doc.establishment
+	)
 
 	# Attendance
 	doc.att_rate = pct(doc.att_present, doc.att_expected)
 
 	# Bed making
-	expected = actual = 0.0
+	planned = actual = 0.0
 	for r in doc.get("bed_days") or []:
-		r.expected_beds = 0 if cint(r.non_working) else (cint(r.expected_override) or cint(r.target_beds))
 		r.deficit = flt(r.expected_beds) - flt(r.actual_beds)
-		expected += cint(r.expected_beds)
+		planned += flt(r.expected_beds)
 		actual += flt(r.actual_beds)
-	doc.beds_expected = cint(expected)
+	doc.beds_expected = flt(planned, 2)
 	doc.beds_actual = actual
-	doc.beds_deficit = expected - actual
-	doc.metres_expected = flt(expected * flt(doc.bed_length_m), 2)
+	doc.beds_deficit = planned - actual
+	doc.metres_expected = flt(planned * flt(doc.bed_length_m), 2)
 	doc.metres_actual = flt(actual * flt(doc.bed_length_m), 2)
-	doc.beds_achievement = pct(actual, expected)
+	doc.beds_achievement = pct(actual, planned)
 
 	# Labour cost
 	doc.total_casual_wages = flt(doc.casual_wages) + flt(doc.rest_day_amount)
+	doc.casual_wage_budget = flt(doc.week_estimate)
+	doc.casual_wage_variance = flt(doc.casual_wage_budget) - flt(doc.total_casual_wages)
 	doc.cost_per_metre = flt(doc.bed_maker_wages) / flt(doc.metres_actual) if flt(doc.metres_actual) else 0
+	per_person_metres = flt(doc.bed_daily_target) * flt(doc.bed_length_m)
+	doc.target_cost_per_metre = flt(doc.daily_wage) / per_person_metres if per_person_metres else 0
 	doc.cost_per_metre_variance = (
 		flt(doc.cost_per_metre) - flt(doc.target_cost_per_metre) if flt(doc.cost_per_metre) else 0
 	)
 	doc.ot_total_hours = flt(doc.ot_altura_hours) + flt(doc.ot_mutara_hours)
 	doc.ot_total_cost = flt(doc.ot_altura_cost) + flt(doc.ot_mutara_cost)
-	canteen = 0.0
+	canteen = daily = 0.0
 	for r in doc.get("canteen") or []:
-		if not r.is_auto and flt(r.pax_per_day) and cint(r.days) and flt(r.cost_per_pax):
-			r.amount = flt(r.pax_per_day) * cint(r.days) * flt(r.cost_per_pax)
-		canteen += flt(r.amount)
+		r.total_pax = flt(r.pax_per_day) * cint(r.days)
+		r.cost_per_pax = flt(flt(r.total_cost) / flt(r.total_pax), 2) if flt(r.total_pax) else 0
+		r.source = r.source or ENTERED
+		canteen += flt(r.total_cost)
+		daily += flt(r.cost_per_pax)
 	doc.canteen_total = canteen
+	doc.canteen_daily_cost = daily
 	doc.total_labour_cost = flt(doc.total_casual_wages) + flt(doc.ot_total_cost) + canteen
-	doc.labour_budget = (
-		flt(doc.weekly_casual_wage_budget) + flt(doc.weekly_ot_budget) + flt(doc.weekly_canteen_budget)
-	)
-	doc.budget_variance = flt(doc.total_labour_cost) - flt(doc.labour_budget) if doc.labour_budget else 0
+	# No OT or canteen budget exists in the system: as in the deck, their budget = actual.
+	doc.labour_budget = flt(doc.casual_wage_budget) + flt(doc.ot_total_cost) + canteen
+	doc.budget_variance = flt(doc.labour_budget) - flt(doc.total_labour_cost)
 
-	# ER
-	doc.warnings_issued = (
-		cint(doc.warnings_manual) if cint(doc.override_warnings) else cint(doc.warnings_auto)
+	# ER and H&S
+	doc.safety_incidents = hs_count(doc, WORKPLACE_ACCIDENTS)
+
+	set_formulas(doc)
+
+
+def hs_count(doc, item) -> int:
+	return sum(cint(r.count) for r in doc.get("hs_items") or [] if (r.item or "").strip() == item)
+
+
+def canteen_formula(row) -> str:
+	return (
+		f"KSh {money(row.total_cost)} \u00f7 {number(row.total_pax)} pax"
+		f" ({number(row.pax_per_day)} \u00d7 {cint(row.days)} days)"
 	)
+
+
+def exits_basis(doc) -> str:
+	return "headcount" if cint(doc.establishment_short) else "establishment"
+
+
+def establishment_note(doc) -> str:
+	if not cint(doc.establishment):
+		return _("No Staffing Plan covers the week; % of headcount")
+	return _("Staffing Plan covers only {0} positions; % of headcount").format(cint(doc.establishment))
+
+
+def set_formulas(doc) -> None:
+	"""The caption printed under each figure: the calculation with this week's numbers.
+	Fetch stores the captions only it can build; the derived ones are rebuilt here."""
+	try:
+		f = json.loads(doc.formulas) if doc.formulas else {}
+	except ValueError:
+		f = {}
+	length = number(doc.bed_length_m)
+	parts = [f"{cint(doc.mgmt_total)} mgmt", f"{cint(doc.casual_total)} casuals"]
+	if cint(doc.other_total):
+		parts.append(f"{cint(doc.other_total)} other")
+	parts.append(f"{cint(doc.outsourced_total)} outsourced")
+	canteen_rows = [r for r in doc.get("canteen") or [] if flt(r.total_cost) or flt(r.pax_per_day)]
+	canteen_sources = {r.source or ENTERED for r in canteen_rows}
+	canteen_by = ENTERED_BY_HR if canteen_sources <= {ENTERED} else " / ".join(sorted(canteen_sources))
+	f.update(
+		{
+			"workforce_total": " + ".join(parts),
+			"own_total": f"{cint(doc.mgmt_total)} mgmt + {cint(doc.casual_total)} casuals"
+			+ (f" + {cint(doc.other_total)} other" if cint(doc.other_total) else ""),
+			"outsourced_total": f"{ENTERED_BY_HR}: {cint(doc.outsourced_male)} M + {cint(doc.outsourced_female)} F"
+			if cint(doc.outsourced_total)
+			else ENTERED_BY_HR,
+			"att_rate": f"{number(doc.att_present)} present ÷ {cint(doc.att_expected)} expected working days",
+			"weekly_turnover": f"{cint(doc.exits_total)} exits ÷ {cint(doc.workforce_total)} headcount",
+			"exits_pct_establishment": f"{cint(doc.exits_total)} exits \u00f7 {cint(doc.workforce_total)} headcount \u00b7 "
+			+ establishment_note(doc)
+			if cint(doc.establishment_short)
+			else f"{cint(doc.exits_total)} exits \u00f7 {cint(doc.establishment)} establishment",
+			"cumulative_turnover": f"{cint(doc.cumulative_exits)} exits ÷ {cint(doc.workforce_total)} headcount",
+			"beds_achievement": f"{number(doc.beds_actual)} actual ÷ {number(doc.beds_expected)} planned beds",
+			"beds_deficit": f"{number(doc.beds_expected)} planned \u2212 {number(doc.beds_actual)} actual",
+			"metres_actual": f"{number(doc.beds_actual)} beds \u00d7 {length} m",
+			"metres_expected": f"{number(doc.beds_expected)} beds \u00d7 {length} m",
+			"cost_per_metre": f"KSh {money(doc.bed_maker_wages)} bed-maker wages ÷ {number(doc.metres_actual)} m ({number(doc.beds_actual)} beds \u00d7 {length} m)",
+			"target_cost_per_metre": f"KSh {number(doc.daily_wage)} daily wage ÷ ({number(doc.bed_daily_target)} bed/person/day \u00d7 {length} m)",
+			"week_estimate": f"{money(doc.casual_daily_baseline)} \u00d7 7",
+			"month_estimate": f"{money(doc.casual_daily_baseline)} \u00d7 30",
+			"total_casual_wages": f"{money(doc.casual_wages)} work actuals + {money(doc.rest_day_amount)} rest days",
+			"casual_wage_variance": f"{money(doc.casual_wage_budget)} budget \u2212 {money(doc.total_casual_wages)} actual",
+			"ot_mutara_hours": ENTERED_BY_HR,
+			"ot_mutara_cost": ENTERED_BY_HR,
+			"ot_total_cost": f"{money(doc.ot_altura_cost)} Altura + {money(doc.ot_mutara_cost)} Mutara",
+			"canteen_total": " + ".join(f"{r.meal_type} {money(r.total_cost)}" for r in canteen_rows)
+			+ f" ({canteen_by})"
+			if canteen_rows
+			else _("nothing entered"),
+			"canteen_daily_cost": " + ".join(
+				f"1 {r.meal_type} (KSh {money(r.cost_per_pax)})" for r in canteen_rows if flt(r.cost_per_pax)
+			)
+			or _("nothing entered"),
+			"total_labour_cost": f"{money(doc.total_casual_wages)} wages + {money(doc.ot_total_cost)} OT + {money(doc.canteen_total)} canteen",
+			"labour_budget": f"{money(doc.casual_wage_budget)} 7-day estimate + {money(doc.ot_total_cost)} OT + {money(doc.canteen_total)} canteen; budget for OT and canteen = actual",
+			"budget_variance": f"{money(doc.labour_budget)} budget \u2212 {money(doc.total_labour_cost)} actual",
+			"show_cause_letters": ENTERED_BY_HR,
+			"hs": ENTERED_BY_HR,
+			"safety_incidents": f"{WORKPLACE_ACCIDENTS.lower()}, {ENTERED_BY_HR}",
+			"er_trend": f"{cint(doc.disc_opened)} cases opened / {cint(doc.warnings_issued)} warnings / {cint(doc.safety_incidents)} workplace accidents",
+		}
+	)
+	for r in doc.get("canteen") or []:
+		f[f"canteen:{r.meal_type}"] = canteen_formula(r) + (
+			f" ({ENTERED_BY_HR})" if (r.source or ENTERED) == ENTERED else f" ({r.source})"
+		)
+	f["establishment"] = (
+		establishment_note(doc) if cint(doc.establishment_short) else f.get("establishment_plans")
+	)
+	rest = f.get("rest_days") if cint(doc.rest_day_casuals) else None
+	f["net_days"] = " + ".join(x for x in (f.get("wage_days"), rest) if x)
+	doc.formulas = json.dumps(f, ensure_ascii=False, sort_keys=True)
 
 
 # ------------------------------------------------------------------------------ trend
 
 
 def set_trend(doc) -> None:
-	"""Weeks n-2, n-1, n, n+1 from saved reports (this doc for week n)."""
+	"""Weeks n-2, n-1, n, n+1 from saved reports (this doc for week n). Only this week's
+	column carries a formula."""
 	start = getdate(doc.week_start)
 	weeks = [add_days(start, 7 * k) for k in (-2, -1, 0, 1)]
+	fields = sorted({f for t in TREND for f in t.fields} | {"ot_rate_label"})
 	saved = {}
 	others = [w for w in weeks if w != start]
 	if doc.company:
@@ -918,33 +1405,37 @@ def set_trend(doc) -> None:
 				"docstatus": ("<", 2),
 				"name": ("!=", doc.name or ""),
 			},
-			fields=["week_start", "docstatus", *[t[1] for t in TREND]],
+			fields=["week_start", "docstatus", *fields],
 			order_by="docstatus desc, modified desc",
 		):
 			saved.setdefault(getdate(r.week_start), r)
-	saved[start] = doc
+	current = frappe._dict({f: doc.get(f) for f in fields})
+	saved[start] = current
 
 	for i, week in enumerate(weeks, start=1):
-		_year, number, _weekday = week.isocalendar()
-		doc.set(f"trend_label_{i}", f"Wk {number}")
+		_year, number_, _weekday = week.isocalendar()
+		doc.set(f"trend_label_{i}", f"Wk {number_}")
+	try:
+		formulas = json.loads(doc.formulas) if doc.formulas else {}
+	except ValueError:
+		formulas = {}
+	# The OT rate in the label: this week's, or the latest shown week's that had overtime.
+	rate = doc.ot_rate_label or RATE_NOT_SET
+	if not flt(doc.ot_altura_hours):
+		for week in reversed(weeks[:2]):
+			r = saved.get(week)
+			if r and flt(r.ot_altura_hours) and r.ot_rate_label:
+				rate = r.ot_rate_label
+				break
 	rows = []
-	for label, fieldname, kind in TREND:
-		row = {"indicator": label}
+	for t in TREND:
+		row = {"indicator": t.label.format(rate=rate, basis=exits_basis(doc))}
 		for i, week in enumerate(weeks, start=1):
 			source = saved.get(week)
-			row[f"week_{i}"] = format_value(source.get(fieldname), kind) if source else "—"
+			row[f"week_{i}"] = t.render(source) if source else "—"
+		row["formula"] = formulas.get(t.formula_key) if t.formula_key else None
 		rows.append(row)
 	doc.set("trend", rows)
-
-
-def format_value(value, kind) -> str:
-	if kind == "pct":
-		return f"{flt(value):.2f}%"
-	if kind == "money":
-		return f"{flt(value):,.2f}"
-	if kind == "num":
-		return f"{flt(value):,.2f}".rstrip("0").rstrip(".")
-	return str(cint(value))
 
 
 # ------------------------------------------------------------------------------ actions
@@ -988,10 +1479,13 @@ def copy_open_actions(doc) -> int:
 
 
 def seed_manual_rows(doc) -> None:
-	"""Fixed H&S and RAG rows on a new report."""
+	"""Fixed H&S, RAG and canteen rows on a new report."""
 	if not doc.get("hs_items"):
 		for item in HS_ITEMS:
 			doc.append("hs_items", {"item": item})
 	if not doc.get("rag"):
 		for area in RAG_AREAS:
 			doc.append("rag", {"area": area})
+	if not doc.get("canteen"):
+		for meal in CANTEEN_MEALS:
+			doc.append("canteen", {"meal_type": meal, "source": ENTERED})

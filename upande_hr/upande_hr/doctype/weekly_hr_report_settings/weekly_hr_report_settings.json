@@ -1,7 +1,7 @@
 {
  "actions": [],
  "creation": "2026-12-14 00:00:00",
- "description": "How the Weekly HR Report categorises staff and values bed making and labour cost.",
+ "description": "How the Weekly HR Report categorises staff, groups exit reasons and prints. Every figure is read from the system; only what the system holds nowhere else is set here.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -10,19 +10,13 @@
   "excluded_employees",
   "sec_bed_making",
   "bed_making_task",
-  "daily_bed_target",
-  "column_break_1",
+  "column_break_30",
   "bed_length_m",
-  "target_cost_per_metre",
-  "sec_labour_cost",
-  "default_daily_wage",
-  "default_ot_rate",
-  "column_break_2",
-  "weekly_casual_wage_budget",
-  "weekly_ot_budget",
-  "weekly_canteen_budget",
   "sec_movement",
-  "cumulative_exits_from"
+  "cumulative_exits_from",
+  "exit_reason_map",
+  "sec_print",
+  "show_formulas_on_print"
  ],
  "fields": [
   {
@@ -50,72 +44,22 @@
    "label": "Bed Making"
   },
   {
-   "description": "Work Management Actuals for this Task are the beds made. The planner cannot give a target (it plans one bed per worker assigned), so the target is the Daily Bed Target below.",
+   "description": "Work Management Planners for this Task are the planned beds; its Actuals are the beds made.",
    "fieldname": "bed_making_task",
    "fieldtype": "Link",
    "label": "Bed-making Task",
    "options": "Task"
   },
   {
-   "default": "36",
-   "description": "Expected beds per bed-making day (Mon–Sat), unless overridden on the report.",
-   "fieldname": "daily_bed_target",
-   "fieldtype": "Int",
-   "label": "Daily Bed Target"
-  },
-  {
-   "fieldname": "column_break_1",
+   "fieldname": "column_break_30",
    "fieldtype": "Column Break"
   },
   {
    "default": "41.5",
+   "description": "Metres per bed: no other record holds it.",
    "fieldname": "bed_length_m",
    "fieldtype": "Float",
    "label": "Bed Length (m)"
-  },
-  {
-   "default": "9.64",
-   "fieldname": "target_cost_per_metre",
-   "fieldtype": "Currency",
-   "label": "Target Cost per Metre"
-  },
-  {
-   "fieldname": "sec_labour_cost",
-   "fieldtype": "Section Break",
-   "label": "Labour Cost"
-  },
-  {
-   "default": "400",
-   "description": "Paid rest day: used for a casual whose Employee record has no Daily Wage.",
-   "fieldname": "default_daily_wage",
-   "fieldtype": "Currency",
-   "label": "Default Daily Wage"
-  },
-  {
-   "default": "75",
-   "description": "Used only when the Overtime Type has no hourly rate.",
-   "fieldname": "default_ot_rate",
-   "fieldtype": "Currency",
-   "label": "Default OT Rate per Hour"
-  },
-  {
-   "fieldname": "column_break_2",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "weekly_casual_wage_budget",
-   "fieldtype": "Currency",
-   "label": "Weekly Casual Wage Budget"
-  },
-  {
-   "fieldname": "weekly_ot_budget",
-   "fieldtype": "Currency",
-   "label": "Weekly OT Budget"
-  },
-  {
-   "fieldname": "weekly_canteen_budget",
-   "fieldtype": "Currency",
-   "label": "Weekly Canteen Budget"
   },
   {
    "fieldname": "sec_movement",
@@ -127,12 +71,31 @@
    "fieldname": "cumulative_exits_from",
    "fieldtype": "Date",
    "label": "Cumulative Exits From"
+  },
+  {
+   "description": "Groups Employee Reason for Leaving into the reasons the report prints; a reason not listed prints as Other.",
+   "fieldname": "exit_reason_map",
+   "fieldtype": "Table",
+   "label": "Exit Reason Map",
+   "options": "Weekly HR Report Exit Reason"
+  },
+  {
+   "fieldname": "sec_print",
+   "fieldtype": "Section Break",
+   "label": "Print"
+  },
+  {
+   "default": "1",
+   "description": "Print the small formula caption under each figure. Untick for a clean management copy.",
+   "fieldname": "show_formulas_on_print",
+   "fieldtype": "Check",
+   "label": "Show Formulas on Print"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 00:00:00",
+ "modified": "2026-12-14 15:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Weekly HR Report Settings",

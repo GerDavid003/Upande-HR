@@ -10,166 +10,143 @@
   "company",
   "week_start",
   "week_end",
-  "column_break_3",
+  "column_break_1",
   "iso_week",
   "week_year",
-  "column_break_4",
+  "column_break_2",
   "prepared_by",
   "figures_fetched_on",
   "amended_from",
-  "tab_workforce",
+  "tab_system_figures",
   "sec_establishment",
+  "establishment",
+  "establishment_short",
+  "workforce_total",
+  "own_total",
+  "column_break_3",
   "mgmt_male",
   "mgmt_female",
   "mgmt_total",
-  "column_break_5",
+  "column_break_4",
   "casual_male",
   "casual_female",
   "casual_total",
-  "column_break_6",
+  "column_break_5",
   "other_male",
   "other_female",
   "other_total",
-  "sec_workforce_totals",
+  "sec_headcount_mix",
   "own_male",
   "own_female",
-  "own_total",
-  "column_break_7",
+  "column_break_6",
   "outsourced_male",
   "outsourced_female",
   "outsourced_total",
-  "column_break_8",
+  "column_break_7",
   "workforce_male",
   "workforce_female",
-  "workforce_total",
-  "column_break_9",
+  "column_break_8",
   "male_share",
   "female_share",
   "mgmt_share",
   "casual_share",
-  "sec_outsourced_(manual)",
-  "outsourced",
-  "sec_uncategorised_staff",
-  "uncategorised",
   "sec_movement",
   "joiners",
   "exits_mgmt",
   "exits_casual",
   "exits_other",
   "exits_total",
-  "column_break_10",
+  "column_break_9",
   "weekly_turnover",
+  "exits_pct_establishment",
   "cumulative_exits",
   "cumulative_from",
   "cumulative_turnover",
   "movements",
-  "exit_date_issues",
-  "tab_attendance",
+  "exit_reason_labels",
   "sec_attendance",
   "att_working_days",
   "att_expected",
   "att_present",
   "att_absent",
-  "column_break_11",
+  "column_break_10",
   "att_on_leave",
   "att_half_day",
   "att_wfh",
   "att_rate",
-  "column_break_12",
+  "column_break_11",
   "att_suspect",
   "att_no_record",
-  "suspect_absences",
-  "missing_attendance",
-  "tab_recruitment",
-  "sec_open_vacancies",
+  "sec_recruitment",
   "vacancies",
-  "sec_recruitment_activity",
   "applications_received",
   "interviews_held",
-  "column_break_13",
+  "column_break_12",
   "offers_made",
   "offers_accepted",
-  "column_break_14",
+  "column_break_13",
   "avg_days_to_fill",
   "days_to_fill_basis",
-  "tab_productivity",
-  "sec_bed_making_productivity",
-  "bed_days",
+  "sec_bed_making",
   "beds_expected",
   "beds_actual",
   "beds_deficit",
-  "column_break_15",
+  "column_break_14",
   "metres_expected",
   "metres_actual",
   "beds_achievement",
-  "sec_casual_deployment",
+  "column_break_15",
+  "bed_daily_target",
   "deployment",
-  "tab_labour_cost",
+  "sec_casual_wage_baseline",
+  "casual_daily_baseline",
+  "week_estimate",
+  "month_estimate",
+  "column_break_16",
+  "daily_wage",
+  "daily_wage_source",
   "sec_casual_wages",
   "casual_wages",
   "casual_wage_days",
-  "column_break_16",
-  "rest_day_casuals",
-  "rest_day_amount",
   "column_break_17",
+  "rest_day_casuals",
+  "rest_day_rate",
+  "rest_day_amount",
+  "column_break_18",
   "total_casual_wages",
-  "sec_bed_maker_cost",
+  "casual_wage_budget",
+  "casual_wage_variance",
+  "sec_cost_per_metre",
   "bed_maker_wages",
   "cost_per_metre",
-  "column_break_18",
+  "column_break_19",
   "target_cost_per_metre",
   "cost_per_metre_variance",
   "sec_overtime",
   "ot_altura_hours",
   "ot_altura_cost",
-  "column_break_19",
-  "ot_mutara_hours",
-  "ot_mutara_cost",
   "column_break_20",
+  "ot_altura_rate",
+  "ot_rate_label",
+  "column_break_21",
   "ot_total_hours",
   "ot_total_cost",
-  "sec_canteen",
-  "canteen_source",
-  "canteen",
-  "canteen_total",
   "sec_total_labour_cost",
   "total_labour_cost",
-  "column_break_21",
+  "column_break_22",
   "labour_budget",
   "budget_variance",
-  "tab_er_and_hands",
   "sec_employee_relations",
   "disc_opened",
   "disc_closed",
   "disc_outstanding",
-  "column_break_22",
+  "column_break_23",
   "grievances_received",
   "grievances_resolved",
-  "column_break_23",
-  "warnings_auto",
-  "override_warnings",
-  "warnings_manual",
-  "warnings_issued",
-  "cases",
-  "sec_employee_relations_(manual)",
-  "show_cause_letters",
   "column_break_24",
-  "warning_theme",
-  "er_notes",
-  "sec_health,_safety_and_welfare",
-  "hs_items",
-  "tab_actions_and_rag",
-  "sec_functional_area_rag",
-  "rag",
-  "sec_action_tracker",
-  "actions",
-  "sec_narrative",
-  "week_in_one_line",
-  "key_achievement",
-  "column_break_25",
-  "key_challenge_action",
-  "other_issues",
-  "tab_trend",
+  "warnings_issued",
+  "safety_incidents",
+  "cases",
   "sec_trend",
   "trend_label_1",
   "trend_label_2",
@@ -178,15 +155,50 @@
   "trend",
   "sec_settings_used",
   "bed_making_task",
-  "daily_bed_target",
+  "column_break_25",
   "bed_length_m",
+  "sec_formulas",
+  "formulas",
+  "tab_entered_by_hr",
+  "sec_outsourced",
+  "outsourced",
+  "sec_canteen",
+  "canteen",
+  "canteen_total",
   "column_break_26",
-  "default_ot_rate",
-  "default_daily_wage",
+  "canteen_daily_cost",
+  "sec_overtime_mutara",
+  "ot_mutara_hours",
   "column_break_27",
-  "weekly_casual_wage_budget",
-  "weekly_ot_budget",
-  "weekly_canteen_budget"
+  "ot_mutara_cost",
+  "sec_health_safety",
+  "hs_items",
+  "sec_er_entered",
+  "show_cause_letters",
+  "column_break_28",
+  "warning_theme",
+  "er_notes",
+  "sec_bed_shortfall",
+  "bed_days",
+  "sec_area_status",
+  "rag",
+  "sec_commentary",
+  "week_in_one_line",
+  "key_achievement",
+  "column_break_29",
+  "key_challenge_action",
+  "tab_action_tracker",
+  "sec_action_tracker",
+  "actions",
+  "sec_other_issues",
+  "other_issues",
+  "tab_data_quality",
+  "sec_data_quality",
+  "data_quality",
+  "uncategorised",
+  "exit_date_issues",
+  "suspect_absences",
+  "missing_attendance"
  ],
  "fields": [
   {
@@ -211,7 +223,7 @@
    "read_only": 1
   },
   {
-   "fieldname": "column_break_3",
+   "fieldname": "column_break_1",
    "fieldtype": "Column Break"
   },
   {
@@ -228,7 +240,7 @@
    "read_only": 1
   },
   {
-   "fieldname": "column_break_4",
+   "fieldname": "column_break_2",
    "fieldtype": "Column Break"
   },
   {
@@ -239,7 +251,7 @@
    "options": "User"
   },
   {
-   "description": "Fetch Figures recomputes the system figures only; manual sections are never overwritten.",
+   "description": "Fetch Figures (toolbar, top right) recomputes every system figure; nothing entered by HR is overwritten.",
    "fieldname": "figures_fetched_on",
    "fieldtype": "Datetime",
    "label": "Figures Fetched On",
@@ -256,32 +268,92 @@
    "read_only": 1
   },
   {
-   "fieldname": "tab_workforce",
+   "fieldname": "tab_system_figures",
    "fieldtype": "Tab Break",
-   "label": "Workforce"
+   "label": "System Figures"
   },
   {
-   "description": "Own staff in post on the week end: joined on or before it and not exited by it (exit = Relieving Date or, for an Inactive/Left employee with none, the date the Version log shows they were set Inactive). Counted by category (settings rules) and gender; employees on the settings' exclude list are left out.",
+   "description": "Read-only. Employees in post on the week end: joined on or before it and not exited by it (Relieving Date, or the Version log date an Inactive/Left employee was set Inactive). Category from the settings rules; excluded employees left out.",
    "fieldname": "sec_establishment",
    "fieldtype": "Section Break",
-   "label": "Establishment"
+   "label": "Establishment and Headcount"
   },
   {
+   "description": "Sum of Number of Positions on submitted Staffing Plans of the company covering the week end. Printed as — when below the actual headcount in post or when no plan covers the week.",
+   "fieldname": "establishment",
+   "fieldtype": "Int",
+   "label": "Establishment (expected workforce)",
+   "read_only": 1
+  },
+  {
+   "description": "Set when no Staffing Plan covers the week or its positions are fewer than the actual headcount in post: exits % then uses the headcount.",
+   "fieldname": "establishment_short",
+   "fieldtype": "Check",
+   "label": "Establishment Below Headcount",
+   "read_only": 1
+  },
+  {
+   "description": "Management + casuals + other employees in post on the week end + outsourced (entered by HR).",
+   "fieldname": "workforce_total",
+   "fieldtype": "Int",
+   "label": "Actual Headcount in Post",
+   "read_only": 1
+  },
+  {
+   "description": "Employees of the company in post on the week end (management + casuals + other); outsourced not included.",
+   "fieldname": "own_total",
+   "fieldtype": "Int",
+   "label": "Employees in Post",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Employees in post, category Management, gender Male.",
    "fieldname": "mgmt_male",
    "fieldtype": "Int",
    "label": "Management – Male",
    "read_only": 1
   },
   {
+   "description": "Employees in post, category Management, gender Female.",
    "fieldname": "mgmt_female",
    "fieldtype": "Int",
    "label": "Management – Female",
    "read_only": 1
   },
   {
+   "description": "Employees in post on the week end in category Management.",
    "fieldname": "mgmt_total",
    "fieldtype": "Int",
    "label": "Management",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Employees in post, category Casual, gender Male.",
+   "fieldname": "casual_male",
+   "fieldtype": "Int",
+   "label": "Casuals – Male",
+   "read_only": 1
+  },
+  {
+   "description": "Employees in post, category Casual, gender Female.",
+   "fieldname": "casual_female",
+   "fieldtype": "Int",
+   "label": "Casuals – Female",
+   "read_only": 1
+  },
+  {
+   "description": "Employees in post on the week end in category Casual.",
+   "fieldname": "casual_total",
+   "fieldtype": "Int",
+   "label": "Casuals",
    "read_only": 1
   },
   {
@@ -289,21 +361,43 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "casual_male",
+   "description": "Employees in post matched by no category rule, gender Male.",
+   "fieldname": "other_male",
    "fieldtype": "Int",
-   "label": "Casual – Male",
+   "label": "Other – Male",
    "read_only": 1
   },
   {
-   "fieldname": "casual_female",
+   "description": "Employees in post matched by no category rule, gender Female.",
+   "fieldname": "other_female",
    "fieldtype": "Int",
-   "label": "Casual – Female",
+   "label": "Other – Female",
    "read_only": 1
   },
   {
-   "fieldname": "casual_total",
+   "description": "Employees in post matched by no category rule (listed under Data Quality).",
+   "fieldname": "other_total",
    "fieldtype": "Int",
-   "label": "Casual",
+   "label": "Other (uncategorised)",
+   "read_only": 1
+  },
+  {
+   "description": "Shares are of the actual headcount in post.",
+   "fieldname": "sec_headcount_mix",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Employees in post with gender Male.",
+   "fieldname": "own_male",
+   "fieldtype": "Int",
+   "label": "Employees in Post – Male",
+   "read_only": 1
+  },
+  {
+   "description": "Employees in post with gender Female.",
+   "fieldname": "own_female",
+   "fieldtype": "Int",
+   "label": "Employees in Post – Female",
    "read_only": 1
   },
   {
@@ -311,45 +405,24 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "other_male",
+   "description": "Sum of Male on the Outsourced rows entered by HR.",
+   "fieldname": "outsourced_male",
    "fieldtype": "Int",
-   "label": "Other – Male",
+   "label": "Outsourced (Mut & SH) – Male",
    "read_only": 1
   },
   {
-   "fieldname": "other_female",
+   "description": "Sum of Female on the Outsourced rows entered by HR.",
+   "fieldname": "outsourced_female",
    "fieldtype": "Int",
-   "label": "Other – Female",
+   "label": "Outsourced (Mut & SH) – Female",
    "read_only": 1
   },
   {
-   "fieldname": "other_total",
+   "description": "Sum of the Outsourced rows entered by HR.",
+   "fieldname": "outsourced_total",
    "fieldtype": "Int",
-   "label": "Other (uncategorised)",
-   "read_only": 1
-  },
-  {
-   "description": "Total workforce = own staff + outsourced (manual rows), as in the deck. Shares are of the total workforce.",
-   "fieldname": "sec_workforce_totals",
-   "fieldtype": "Section Break",
-   "label": "Workforce Totals"
-  },
-  {
-   "fieldname": "own_male",
-   "fieldtype": "Int",
-   "label": "Own Staff – Male",
-   "read_only": 1
-  },
-  {
-   "fieldname": "own_female",
-   "fieldtype": "Int",
-   "label": "Own Staff – Female",
-   "read_only": 1
-  },
-  {
-   "fieldname": "own_total",
-   "fieldtype": "Int",
-   "label": "Own Staff",
+   "label": "Outsourced (Mut & SH)",
    "read_only": 1
   },
   {
@@ -357,21 +430,17 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "outsourced_male",
+   "description": "Employees in post (Male) + outsourced Male.",
+   "fieldname": "workforce_male",
    "fieldtype": "Int",
-   "label": "Outsourced – Male",
+   "label": "Headcount in Post – Male",
    "read_only": 1
   },
   {
-   "fieldname": "outsourced_female",
+   "description": "Employees in post (Female) + outsourced Female.",
+   "fieldname": "workforce_female",
    "fieldtype": "Int",
-   "label": "Outsourced – Female",
-   "read_only": 1
-  },
-  {
-   "fieldname": "outsourced_total",
-   "fieldtype": "Int",
-   "label": "Outsourced",
+   "label": "Headcount in Post – Female",
    "read_only": 1
   },
   {
@@ -379,21 +448,71 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "workforce_male",
-   "fieldtype": "Int",
-   "label": "Workforce – Male",
+   "description": "Headcount in post – Male ÷ actual headcount in post.",
+   "fieldname": "male_share",
+   "fieldtype": "Percent",
+   "label": "Male Share",
    "read_only": 1
   },
   {
-   "fieldname": "workforce_female",
-   "fieldtype": "Int",
-   "label": "Workforce – Female",
+   "description": "Headcount in post – Female ÷ actual headcount in post.",
+   "fieldname": "female_share",
+   "fieldtype": "Percent",
+   "label": "Female Share",
    "read_only": 1
   },
   {
-   "fieldname": "workforce_total",
+   "description": "Management ÷ actual headcount in post.",
+   "fieldname": "mgmt_share",
+   "fieldtype": "Percent",
+   "label": "Management Share",
+   "read_only": 1
+  },
+  {
+   "description": "Casuals ÷ actual headcount in post.",
+   "fieldname": "casual_share",
+   "fieldtype": "Percent",
+   "label": "Casuals Share",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_movement",
+   "fieldtype": "Section Break",
+   "label": "Movement"
+  },
+  {
+   "description": "Employees with Date of Joining in the week (Mon–Sun).",
+   "fieldname": "joiners",
    "fieldtype": "Int",
-   "label": "Total Workforce",
+   "label": "Joiners",
+   "read_only": 1
+  },
+  {
+   "description": "Management employees whose exit date falls in the week (Mon–Sun).",
+   "fieldname": "exits_mgmt",
+   "fieldtype": "Int",
+   "label": "Exits – Management",
+   "read_only": 1
+  },
+  {
+   "description": "Casual employees whose exit date falls in the week (Mon–Sun).",
+   "fieldname": "exits_casual",
+   "fieldtype": "Int",
+   "label": "Exits – Casuals",
+   "read_only": 1
+  },
+  {
+   "description": "Uncategorised employees whose exit date falls in the week (Mon–Sun).",
+   "fieldname": "exits_other",
+   "fieldtype": "Int",
+   "label": "Exits – Other",
+   "read_only": 1
+  },
+  {
+   "description": "Employees whose exit date (Relieving Date, else Version log) falls in the week (Mon–Sun).",
+   "fieldname": "exits_total",
+   "fieldtype": "Int",
+   "label": "Employee Exits",
    "read_only": 1
   },
   {
@@ -401,119 +520,42 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "male_share",
-   "fieldtype": "Percent",
-   "label": "Male Share",
-   "read_only": 1
-  },
-  {
-   "fieldname": "female_share",
-   "fieldtype": "Percent",
-   "label": "Female Share",
-   "read_only": 1
-  },
-  {
-   "fieldname": "mgmt_share",
-   "fieldtype": "Percent",
-   "label": "Management Share",
-   "read_only": 1
-  },
-  {
-   "fieldname": "casual_share",
-   "fieldtype": "Percent",
-   "label": "Casual Share",
-   "read_only": 1
-  },
-  {
-   "fieldname": "sec_outsourced_(manual)",
-   "fieldtype": "Section Break",
-   "label": "Outsourced (manual)"
-  },
-  {
-   "fieldname": "outsourced",
-   "fieldtype": "Table",
-   "label": "Outsourced",
-   "options": "Weekly HR Report Outsourced"
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "sec_uncategorised_staff",
-   "fieldtype": "Section Break",
-   "label": "Uncategorised Staff"
-  },
-  {
-   "description": "In post but matched by no category rule: add a rule or fix the employee.",
-   "fieldname": "uncategorised",
-   "fieldtype": "Table",
-   "label": "Uncategorised Staff",
-   "options": "Weekly HR Report Issue",
-   "read_only": 1
-  },
-  {
-   "description": "Joiners: Date of Joining in the week. Exits: exit date in the week (see Establishment). Weekly turnover = exits ÷ total workforce. Cumulative turnover = exits from the settings' Cumulative Exits From date to the week end ÷ total workforce (cumulative, not rolling 4 weeks).",
-   "fieldname": "sec_movement",
-   "fieldtype": "Section Break",
-   "label": "Movement"
-  },
-  {
-   "fieldname": "joiners",
-   "fieldtype": "Int",
-   "label": "Joiners",
-   "read_only": 1
-  },
-  {
-   "fieldname": "exits_mgmt",
-   "fieldtype": "Int",
-   "label": "Exits – Management",
-   "read_only": 1
-  },
-  {
-   "fieldname": "exits_casual",
-   "fieldtype": "Int",
-   "label": "Exits – Casual",
-   "read_only": 1
-  },
-  {
-   "fieldname": "exits_other",
-   "fieldtype": "Int",
-   "label": "Exits – Other",
-   "read_only": 1
-  },
-  {
-   "fieldname": "exits_total",
-   "fieldtype": "Int",
-   "label": "Exits",
-   "read_only": 1
-  },
-  {
-   "fieldname": "column_break_10",
-   "fieldtype": "Column Break"
-  },
-  {
+   "description": "Employee exits ÷ actual headcount in post.",
    "fieldname": "weekly_turnover",
    "fieldtype": "Percent",
    "label": "Weekly Turnover",
    "read_only": 1
   },
   {
+   "description": "Employee exits ÷ establishment; ÷ actual headcount in post when the establishment is below it or missing.",
+   "fieldname": "exits_pct_establishment",
+   "fieldtype": "Percent",
+   "label": "Exits (% of Establishment or Headcount)",
+   "read_only": 1
+  },
+  {
+   "description": "Exits from the settings' Cumulative Exits From date to the week end.",
    "fieldname": "cumulative_exits",
    "fieldtype": "Int",
    "label": "Cumulative Exits",
    "read_only": 1
   },
   {
+   "description": "Cumulative Exits From, copied from the settings at Fetch.",
    "fieldname": "cumulative_from",
    "fieldtype": "Date",
    "label": "Cumulative From",
    "read_only": 1
   },
   {
+   "description": "Cumulative exits ÷ actual headcount in post.",
    "fieldname": "cumulative_turnover",
    "fieldtype": "Percent",
    "label": "Cumulative Turnover",
    "read_only": 1
   },
   {
+   "description": "Joiners and exits of the week; Reported As groups Reason for Leaving by the settings' exit reason map.",
    "fieldname": "movements",
    "fieldtype": "Table",
    "label": "Joiners and Exits",
@@ -521,46 +563,77 @@
    "read_only": 1
   },
   {
-   "description": "Inactive or Left with no Relieving Date: set one on the employee.",
-   "fieldname": "exit_date_issues",
-   "fieldtype": "Table",
-   "label": "Exit Dates Taken from the Version Log",
-   "options": "Weekly HR Report Issue",
+   "description": "The settings' exit reason map labels at Fetch, one per line, in order.",
+   "fieldname": "exit_reason_labels",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Exit Reasons Printed",
    "read_only": 1
   },
   {
-   "fieldname": "tab_attendance",
-   "fieldtype": "Tab Break",
-   "label": "Attendance"
-  },
-  {
-   "description": "Working days: each in-post employee's days in the week that are not a holiday or weekly off on their Holiday List Assignment (the list auto-attendance uses). On those days, from submitted Attendance: present = Present + Work From Home + Half Day × 0.5. Suspect absences (below) are left out. Expected = working days − suspect absences. Rate = present ÷ expected.",
+   "description": "Working days: each in-post employee's days that are not a holiday or weekly off on their Holiday List Assignment. Present = Present + Work From Home + Half Day × 0.5 on submitted Attendance.",
    "fieldname": "sec_attendance",
    "fieldtype": "Section Break",
    "label": "Attendance"
   },
   {
+   "description": "In-post employee-days that are not a holiday or weekly off.",
    "fieldname": "att_working_days",
    "fieldtype": "Int",
    "label": "Working Days",
    "read_only": 1
   },
   {
+   "description": "Working days − suspect absences.",
    "fieldname": "att_expected",
    "fieldtype": "Int",
    "label": "Expected Days",
    "read_only": 1
   },
   {
+   "description": "Submitted Attendance on working days: Present + Work From Home + Half Day × 0.5.",
    "fieldname": "att_present",
    "fieldtype": "Float",
    "label": "Present Days",
    "read_only": 1
   },
   {
+   "description": "Submitted Attendance Absent on working days, suspect absences excluded.",
    "fieldname": "att_absent",
    "fieldtype": "Int",
    "label": "Absent Days",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_10",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Submitted Attendance On Leave on working days.",
+   "fieldname": "att_on_leave",
+   "fieldtype": "Int",
+   "label": "On Leave Days",
+   "read_only": 1
+  },
+  {
+   "description": "Submitted Attendance Half Day on working days.",
+   "fieldname": "att_half_day",
+   "fieldtype": "Int",
+   "label": "Half Days",
+   "read_only": 1
+  },
+  {
+   "description": "Submitted Attendance Work From Home on working days.",
+   "fieldname": "att_wfh",
+   "fieldtype": "Int",
+   "label": "Work From Home Days",
+   "read_only": 1
+  },
+  {
+   "description": "Present days ÷ expected days.",
+   "fieldname": "att_rate",
+   "fieldtype": "Percent",
+   "label": "Attendance Rate (working days only)",
    "read_only": 1
   },
   {
@@ -568,73 +641,26 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "att_on_leave",
-   "fieldtype": "Int",
-   "label": "On Leave Days",
-   "read_only": 1
-  },
-  {
-   "fieldname": "att_half_day",
-   "fieldtype": "Int",
-   "label": "Half Days",
-   "read_only": 1
-  },
-  {
-   "fieldname": "att_wfh",
-   "fieldtype": "Int",
-   "label": "Work From Home Days",
-   "read_only": 1
-  },
-  {
-   "fieldname": "att_rate",
-   "fieldtype": "Percent",
-   "label": "Attendance Rate",
-   "read_only": 1
-  },
-  {
-   "fieldname": "column_break_12",
-   "fieldtype": "Column Break"
-  },
-  {
-   "description": "Absent rows for an employee not in post, on a holiday or week-off, covered by an approved Leave Application, or on the absence-deduction exempt list.",
+   "description": "Absent rows for an employee not in post, on a holiday, on approved leave or on the absence-deduction exempt list.",
    "fieldname": "att_suspect",
    "fieldtype": "Int",
    "label": "Suspect Absences",
    "read_only": 1
   },
   {
-   "description": "Data quality: working days of in-post employees with no submitted Attendance.",
+   "description": "Working days of in-post employees with no submitted Attendance.",
    "fieldname": "att_no_record",
    "fieldtype": "Int",
    "label": "Days with No Attendance",
    "read_only": 1
   },
   {
-   "fieldname": "suspect_absences",
-   "fieldtype": "Table",
-   "label": "Suspect Absences",
-   "options": "Weekly HR Report Issue",
-   "read_only": 1
-  },
-  {
-   "fieldname": "missing_attendance",
-   "fieldtype": "Table",
-   "label": "Days with No Attendance",
-   "options": "Weekly HR Report Issue",
-   "read_only": 1
-  },
-  {
-   "fieldname": "tab_recruitment",
-   "fieldtype": "Tab Break",
+   "fieldname": "sec_recruitment",
+   "fieldtype": "Section Break",
    "label": "Recruitment"
   },
   {
    "description": "Open Job Openings, plus Staffing Plan positions with vacancies (plan covering the week end) that have no open Job Opening.",
-   "fieldname": "sec_open_vacancies",
-   "fieldtype": "Section Break",
-   "label": "Open Vacancies"
-  },
-  {
    "fieldname": "vacancies",
    "fieldtype": "Table",
    "label": "Open Vacancies",
@@ -642,21 +668,35 @@
    "read_only": 1
   },
   {
-   "description": "Applications: Job Applicants created in the week. Interviews: scheduled in the week, not cancelled. Offers: Job Offers dated in the week; accepted = those now Accepted. Average days to fill: Closed On − Posted On over openings closed in the 12 months to the week end.",
-   "fieldname": "sec_recruitment_activity",
-   "fieldtype": "Section Break",
-   "label": "Recruitment Activity"
-  },
-  {
+   "description": "Job Applicants created in the week (Mon–Sun).",
    "fieldname": "applications_received",
    "fieldtype": "Int",
    "label": "Applications Received",
    "read_only": 1
   },
   {
+   "description": "Interviews scheduled in the week (Mon–Sun), not cancelled.",
    "fieldname": "interviews_held",
    "fieldtype": "Int",
    "label": "Interviews",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_12",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Job Offers with offer date in the week (Mon–Sun), not cancelled.",
+   "fieldname": "offers_made",
+   "fieldtype": "Int",
+   "label": "Offers Made",
+   "read_only": 1
+  },
+  {
+   "description": "Of those offers, the ones now Accepted.",
+   "fieldname": "offers_accepted",
+   "fieldtype": "Int",
+   "label": "Offers Accepted",
    "read_only": 1
   },
   {
@@ -664,15 +704,44 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "offers_made",
-   "fieldtype": "Int",
-   "label": "Offers Made",
+   "description": "Closed On − Posted On, averaged over Job Openings closed in the 12 months to the week end.",
+   "fieldname": "avg_days_to_fill",
+   "fieldtype": "Float",
+   "label": "Average Days to Fill",
    "read_only": 1
   },
   {
-   "fieldname": "offers_accepted",
-   "fieldtype": "Int",
-   "label": "Offers Accepted",
+   "description": "How many openings the average covers.",
+   "fieldname": "days_to_fill_basis",
+   "fieldtype": "Data",
+   "label": "Days-to-fill Basis",
+   "read_only": 1
+  },
+  {
+   "description": "Per day in the Bed Making by Day table (Entered by HR tab, where HR gives the shortfall reasons).",
+   "fieldname": "sec_bed_making",
+   "fieldtype": "Section Break",
+   "label": "Bed Making"
+  },
+  {
+   "description": "Sum of Quantity on submitted Work Management Planners for the bed-making Task, by planned date.",
+   "fieldname": "beds_expected",
+   "fieldtype": "Float",
+   "label": "Planned Beds",
+   "read_only": 1
+  },
+  {
+   "description": "Sum of Actual Quantity on submitted Work Management Actuals for the bed-making Task, by work date.",
+   "fieldname": "beds_actual",
+   "fieldtype": "Float",
+   "label": "Actual Beds",
+   "read_only": 1
+  },
+  {
+   "description": "Planned beds − actual beds.",
+   "fieldname": "beds_deficit",
+   "fieldtype": "Float",
+   "label": "Deficit (Beds)",
    "read_only": 1
   },
   {
@@ -680,50 +749,24 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "avg_days_to_fill",
+   "description": "Planned beds × bed length.",
+   "fieldname": "metres_expected",
    "fieldtype": "Float",
-   "label": "Average Days to Fill",
+   "label": "Planned Metres",
    "read_only": 1
   },
   {
-   "fieldname": "days_to_fill_basis",
-   "fieldtype": "Data",
-   "label": "Days-to-fill Basis",
-   "read_only": 1
-  },
-  {
-   "fieldname": "tab_productivity",
-   "fieldtype": "Tab Break",
-   "label": "Productivity"
-  },
-  {
-   "description": "Per day Mon–Sat (Sunday only if beds were made). Expected = Daily Bed Target unless overridden (0 when No Bed Making is ticked). Actual = beds on submitted Work Management Actuals for the bed-making Task, by work date. Metres = beds × bed length. Achievement = actual ÷ expected.",
-   "fieldname": "sec_bed_making_productivity",
-   "fieldtype": "Section Break",
-   "label": "Bed-making Productivity"
-  },
-  {
-   "fieldname": "bed_days",
-   "fieldtype": "Table",
-   "label": "Bed Making by Day",
-   "options": "Weekly HR Report Bed Day"
-  },
-  {
-   "fieldname": "beds_expected",
-   "fieldtype": "Int",
-   "label": "Expected Beds",
-   "read_only": 1
-  },
-  {
-   "fieldname": "beds_actual",
+   "description": "Actual beds × bed length.",
+   "fieldname": "metres_actual",
    "fieldtype": "Float",
-   "label": "Actual Beds",
+   "label": "Metres Delivered",
    "read_only": 1
   },
   {
-   "fieldname": "beds_deficit",
-   "fieldtype": "Float",
-   "label": "Deficit (Beds)",
+   "description": "Actual beds ÷ planned beds.",
+   "fieldname": "beds_achievement",
+   "fieldtype": "Percent",
+   "label": "Bed-making Target Achievement",
    "read_only": 1
   },
   {
@@ -731,30 +774,14 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "metres_expected",
+   "description": "Planner Quantity ÷ Planner Mandays over the week's bed-making Planners (their Daily Target).",
+   "fieldname": "bed_daily_target",
    "fieldtype": "Float",
-   "label": "Expected Metres",
-   "read_only": 1
-  },
-  {
-   "fieldname": "metres_actual",
-   "fieldtype": "Float",
-   "label": "Metres Delivered",
-   "read_only": 1
-  },
-  {
-   "fieldname": "beds_achievement",
-   "fieldtype": "Percent",
-   "label": "Achievement",
+   "label": "Planned Beds per Person per Day",
    "read_only": 1
   },
   {
    "description": "Casuals in post on the week end, by Crew Group and the person they report to.",
-   "fieldname": "sec_casual_deployment",
-   "fieldtype": "Section Break",
-   "label": "Casual Deployment"
-  },
-  {
    "fieldname": "deployment",
    "fieldtype": "Table",
    "label": "Casual Deployment",
@@ -762,26 +789,29 @@
    "read_only": 1
   },
   {
-   "fieldname": "tab_labour_cost",
-   "fieldtype": "Tab Break",
-   "label": "Labour Cost"
-  },
-  {
-   "description": "Work actuals wages: amount on submitted Work Management Actuals rows counted in payroll, by work date. Paid rest day: one day for each casual with at least one such row in the week, at their Daily Wage (settings default when blank).",
-   "fieldname": "sec_casual_wages",
+   "fieldname": "sec_casual_wage_baseline",
    "fieldtype": "Section Break",
-   "label": "Casual Wages"
+   "label": "Casual Wage Baseline"
   },
   {
-   "fieldname": "casual_wages",
+   "description": "Sum of Employee Daily Wage over casuals in post on the week end.",
+   "fieldname": "casual_daily_baseline",
    "fieldtype": "Currency",
-   "label": "Work Actuals Wages",
+   "label": "Daily Casual Baseline",
    "read_only": 1
   },
   {
-   "fieldname": "casual_wage_days",
-   "fieldtype": "Int",
-   "label": "Paid Work Days",
+   "description": "Daily casual baseline × 7: the weekly casual wage budget.",
+   "fieldname": "week_estimate",
+   "fieldtype": "Currency",
+   "label": "7-day Week Estimate",
+   "read_only": 1
+  },
+  {
+   "description": "Daily casual baseline × 30: the monthly planning baseline.",
+   "fieldname": "month_estimate",
+   "fieldtype": "Currency",
+   "label": "30-day Month Estimate",
    "read_only": 1
   },
   {
@@ -789,15 +819,36 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "rest_day_casuals",
-   "fieldtype": "Int",
-   "label": "Paid Rest Days (Casuals)",
+   "description": "Work Management Settings Current Daily Wage; when that is 0, the most common Employee Daily Wage of casuals in post.",
+   "fieldname": "daily_wage",
+   "fieldtype": "Currency",
+   "label": "Daily Wage",
    "read_only": 1
   },
   {
-   "fieldname": "rest_day_amount",
+   "description": "Which of the two the daily wage came from.",
+   "fieldname": "daily_wage_source",
+   "fieldtype": "Data",
+   "label": "Daily Wage Source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_casual_wages",
+   "fieldtype": "Section Break",
+   "label": "Casual Wages"
+  },
+  {
+   "description": "Amount on submitted Work Management Actuals rows counted in payroll, by work date.",
+   "fieldname": "casual_wages",
    "fieldtype": "Currency",
-   "label": "Paid Rest Day Amount",
+   "label": "Work Actuals Wages",
+   "read_only": 1
+  },
+  {
+   "description": "Distinct employee-days on those rows.",
+   "fieldname": "casual_wage_days",
+   "fieldtype": "Int",
+   "label": "Paid Work Days",
    "read_only": 1
   },
   {
@@ -805,27 +856,24 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "total_casual_wages",
-   "fieldtype": "Currency",
-   "label": "Total Casual Wages",
+   "description": "Casuals with at least one paid work day in the week, when WM pays the weekly off day.",
+   "fieldname": "rest_day_casuals",
+   "fieldtype": "Int",
+   "label": "Paid Rest Days (Casuals)",
    "read_only": 1
   },
   {
-   "description": "Cost per metre = bed-maker wages (work actuals wages for the bed-making Task) ÷ (actual beds × bed length).",
-   "fieldname": "sec_bed_maker_cost",
-   "fieldtype": "Section Break",
-   "label": "Bed-maker Cost"
-  },
-  {
-   "fieldname": "bed_maker_wages",
+   "description": "Work Management Settings Weekly Off-day Bonus Amount (0 when WM does not pay the off day).",
+   "fieldname": "rest_day_rate",
    "fieldtype": "Currency",
-   "label": "Bed-maker Wages",
+   "label": "Rest Day Rate",
    "read_only": 1
   },
   {
-   "fieldname": "cost_per_metre",
+   "description": "Paid rest days × rest day rate.",
+   "fieldname": "rest_day_amount",
    "fieldtype": "Currency",
-   "label": "Cost per Metre",
+   "label": "Paid Rest Day Amount",
    "read_only": 1
   },
   {
@@ -833,33 +881,43 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "target_cost_per_metre",
+   "description": "Work actuals wages + paid rest day amount.",
+   "fieldname": "total_casual_wages",
    "fieldtype": "Currency",
-   "label": "Target Cost per Metre",
+   "label": "Casual Wages (Actual)",
    "read_only": 1
   },
   {
-   "fieldname": "cost_per_metre_variance",
+   "description": "The 7-day week estimate.",
+   "fieldname": "casual_wage_budget",
    "fieldtype": "Currency",
-   "label": "Variance vs Target",
+   "label": "Casual Wages Budget",
    "read_only": 1
   },
   {
-   "description": "Altura: approved hours on submitted Bulk Overtime for the company, by overtime date, at the Overtime Type's hourly rate (settings default when it has none). Mutara: manual.",
-   "fieldname": "sec_overtime",
+   "description": "Budget − actual.",
+   "fieldname": "casual_wage_variance",
+   "fieldtype": "Currency",
+   "label": "Casual Wages Variance",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_cost_per_metre",
    "fieldtype": "Section Break",
-   "label": "Overtime"
+   "label": "Cost per Metre"
   },
   {
-   "fieldname": "ot_altura_hours",
-   "fieldtype": "Float",
-   "label": "OT Hours – Altura",
+   "description": "Work actuals wages for the bed-making Task.",
+   "fieldname": "bed_maker_wages",
+   "fieldtype": "Currency",
+   "label": "Bed-maker Wages",
    "read_only": 1
   },
   {
-   "fieldname": "ot_altura_cost",
+   "description": "Bed-maker wages ÷ metres delivered.",
+   "fieldname": "cost_per_metre",
    "fieldtype": "Currency",
-   "label": "OT Cost – Altura",
+   "label": "Labour Cost per Metre (Actual)",
    "read_only": 1
   },
   {
@@ -867,65 +925,54 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "ot_mutara_hours",
-   "fieldtype": "Float",
-   "label": "OT Hours – Mutara"
+   "description": "Daily wage ÷ (planned beds per person per day × bed length).",
+   "fieldname": "target_cost_per_metre",
+   "fieldtype": "Currency",
+   "label": "Labour Cost per Metre (Target)",
+   "read_only": 1
   },
   {
-   "fieldname": "ot_mutara_cost",
+   "description": "Actual cost per metre − target cost per metre.",
+   "fieldname": "cost_per_metre_variance",
    "fieldtype": "Currency",
-   "label": "OT Cost – Mutara"
+   "label": "Cost per Metre – Actual − Target",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_overtime",
+   "fieldtype": "Section Break",
+   "label": "Overtime – Altura"
+  },
+  {
+   "description": "Approved Hours on submitted Bulk Overtime entries of the company, by overtime date.",
+   "fieldname": "ot_altura_hours",
+   "fieldtype": "Float",
+   "label": "OT Hours – Altura",
+   "read_only": 1
+  },
+  {
+   "description": "Hours × Overtime Type Hourly Rate × Standard Multiplier, per entry (0 where the rate is not set).",
+   "fieldname": "ot_altura_cost",
+   "fieldtype": "Currency",
+   "label": "OT Cost – Altura",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_20",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "ot_total_hours",
-   "fieldtype": "Float",
-   "label": "OT Hours – Total",
-   "read_only": 1
-  },
-  {
-   "fieldname": "ot_total_cost",
+   "description": "Hourly Rate × Standard Multiplier of the Overtime Type with the most hours.",
+   "fieldname": "ot_altura_rate",
    "fieldtype": "Currency",
-   "label": "OT Cost – Total",
+   "label": "OT Rate per Hour",
    "read_only": 1
   },
   {
-   "description": "From Daily Meal Cost × Meal Checkins when the week has Daily Meal Cost records; otherwise type the rows.",
-   "fieldname": "sec_canteen",
-   "fieldtype": "Section Break",
-   "label": "Canteen"
-  },
-  {
-   "fieldname": "canteen_source",
+   "description": "Multiplier and rate as printed, e.g. 1.5× @ KSh 75.00/hr, or 'rate not set'.",
+   "fieldname": "ot_rate_label",
    "fieldtype": "Data",
-   "label": "Canteen Source",
-   "read_only": 1
-  },
-  {
-   "fieldname": "canteen",
-   "fieldtype": "Table",
-   "label": "Canteen",
-   "options": "Weekly HR Report Canteen"
-  },
-  {
-   "fieldname": "canteen_total",
-   "fieldtype": "Currency",
-   "label": "Canteen Total",
-   "read_only": 1
-  },
-  {
-   "description": "Total casual wages + OT (Altura + Mutara) + canteen. Budget = the settings' weekly casual wage, OT and canteen budgets; variance = actual − budget.",
-   "fieldname": "sec_total_labour_cost",
-   "fieldtype": "Section Break",
-   "label": "Total Labour Cost"
-  },
-  {
-   "fieldname": "total_labour_cost",
-   "fieldtype": "Currency",
-   "label": "Total Labour Cost",
+   "label": "OT Rate",
    "read_only": 1
   },
   {
@@ -933,44 +980,29 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "labour_budget",
-   "fieldtype": "Currency",
-   "label": "Budget",
+   "description": "Altura + Mutara (entered by HR).",
+   "fieldname": "ot_total_hours",
+   "fieldtype": "Float",
+   "label": "OT Hours – Total",
    "read_only": 1
   },
   {
-   "fieldname": "budget_variance",
+   "description": "Altura + Mutara (entered by HR).",
+   "fieldname": "ot_total_cost",
    "fieldtype": "Currency",
-   "label": "Variance (Actual − Budget)",
+   "label": "OT Cost – Total",
    "read_only": 1
   },
   {
-   "fieldname": "tab_er_and_hands",
-   "fieldtype": "Tab Break",
-   "label": "ER and H&S"
-  },
-  {
-   "description": "Disciplinary Cases opened (Date Reported in the week), closed (Closed On in the week) and outstanding at the week end. Grievances received (date) and resolved (resolution date) in the week. Warnings: Disciplinary Warnings with Issue Date in the week, unless overridden.",
-   "fieldname": "sec_employee_relations",
+   "fieldname": "sec_total_labour_cost",
    "fieldtype": "Section Break",
-   "label": "Employee Relations"
+   "label": "Total Labour Cost"
   },
   {
-   "fieldname": "disc_opened",
-   "fieldtype": "Int",
-   "label": "Cases Opened",
-   "read_only": 1
-  },
-  {
-   "fieldname": "disc_closed",
-   "fieldtype": "Int",
-   "label": "Cases Closed",
-   "read_only": 1
-  },
-  {
-   "fieldname": "disc_outstanding",
-   "fieldtype": "Int",
-   "label": "Cases Outstanding",
+   "description": "Casual wages + OT cost (Altura + Mutara) + canteen total.",
+   "fieldname": "total_labour_cost",
+   "fieldtype": "Currency",
+   "label": "Total Labour Cost – Wages, OT & Canteen",
    "read_only": 1
   },
   {
@@ -978,15 +1010,43 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "grievances_received",
-   "fieldtype": "Int",
-   "label": "Grievances Received",
+   "description": "Casual wages budget (7-day estimate) + OT actual + canteen actual: the system holds no OT or canteen budget, so their budget = actual.",
+   "fieldname": "labour_budget",
+   "fieldtype": "Currency",
+   "label": "Budget",
    "read_only": 1
   },
   {
-   "fieldname": "grievances_resolved",
+   "description": "Budget − total labour cost (equals the casual wages variance).",
+   "fieldname": "budget_variance",
+   "fieldtype": "Currency",
+   "label": "Variance (Budget − Actual)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_employee_relations",
+   "fieldtype": "Section Break",
+   "label": "Employee Relations"
+  },
+  {
+   "description": "Disciplinary Cases with Date Reported in the week (Mon–Sun).",
+   "fieldname": "disc_opened",
    "fieldtype": "Int",
-   "label": "Grievances Resolved",
+   "label": "Disciplinary Cases Opened",
+   "read_only": 1
+  },
+  {
+   "description": "Disciplinary Cases with Closed On in the week (Mon–Sun).",
+   "fieldname": "disc_closed",
+   "fieldtype": "Int",
+   "label": "Disciplinary Cases Closed",
+   "read_only": 1
+  },
+  {
+   "description": "Disciplinary Cases reported by the week end and not closed by it.",
+   "fieldname": "disc_outstanding",
+   "fieldtype": "Int",
+   "label": "Outstanding Cases",
    "read_only": 1
   },
   {
@@ -994,29 +1054,39 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "warnings_auto",
+   "description": "Employee Grievances dated in the week (Mon–Sun).",
+   "fieldname": "grievances_received",
    "fieldtype": "Int",
-   "label": "Warnings (system)",
+   "label": "Grievances Received",
    "read_only": 1
   },
   {
-   "fieldname": "override_warnings",
-   "fieldtype": "Check",
-   "label": "Override Warnings Count"
-  },
-  {
-   "depends_on": "override_warnings",
-   "fieldname": "warnings_manual",
+   "description": "Employee Grievances with Resolution Date in the week (Mon–Sun).",
+   "fieldname": "grievances_resolved",
    "fieldtype": "Int",
-   "label": "Warnings (manual)"
+   "label": "Grievances Resolved",
+   "read_only": 1
   },
   {
+   "fieldname": "column_break_24",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Disciplinary Warnings with Issue Date in the week (Mon–Sun).",
    "fieldname": "warnings_issued",
    "fieldtype": "Int",
    "label": "Warnings Issued",
    "read_only": 1
   },
   {
+   "description": "Workplace accidents entered by HR under Health, Safety and Welfare.",
+   "fieldname": "safety_incidents",
+   "fieldtype": "Int",
+   "label": "Safety Incidents",
+   "read_only": 1
+  },
+  {
+   "description": "Disciplinary Cases opened, closed or outstanding in the week.",
    "fieldname": "cases",
    "fieldtype": "Table",
    "label": "Case Log",
@@ -1024,103 +1094,7 @@
    "read_only": 1
   },
   {
-   "fieldname": "sec_employee_relations_(manual)",
-   "fieldtype": "Section Break",
-   "label": "Employee Relations (manual)"
-  },
-  {
-   "fieldname": "show_cause_letters",
-   "fieldtype": "Int",
-   "label": "Show-cause Letters"
-  },
-  {
-   "fieldname": "column_break_24",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "warning_theme",
-   "fieldtype": "Small Text",
-   "label": "Warnings – Theme"
-  },
-  {
-   "fieldname": "er_notes",
-   "fieldtype": "Small Text",
-   "label": "Other ER Notes"
-  },
-  {
-   "fieldname": "sec_health,_safety_and_welfare",
-   "fieldtype": "Section Break",
-   "label": "Health, Safety and Welfare"
-  },
-  {
-   "fieldname": "hs_items",
-   "fieldtype": "Table",
-   "label": "H&S and Welfare",
-   "options": "Weekly HR Report HS Item"
-  },
-  {
-   "fieldname": "tab_actions_and_rag",
-   "fieldtype": "Tab Break",
-   "label": "Actions and RAG"
-  },
-  {
-   "fieldname": "sec_functional_area_rag",
-   "fieldtype": "Section Break",
-   "label": "Functional-area RAG"
-  },
-  {
-   "fieldname": "rag",
-   "fieldtype": "Table",
-   "label": "Functional-area RAG",
-   "options": "Weekly HR Report RAG"
-  },
-  {
-   "fieldname": "sec_action_tracker",
-   "fieldtype": "Section Break",
-   "label": "Action Tracker"
-  },
-  {
-   "fieldname": "actions",
-   "fieldtype": "Table",
-   "label": "Action Tracker",
-   "options": "Weekly HR Report Action"
-  },
-  {
-   "fieldname": "sec_narrative",
-   "fieldtype": "Section Break",
-   "label": "Narrative"
-  },
-  {
-   "fieldname": "week_in_one_line",
-   "fieldtype": "Small Text",
-   "label": "The Week in One Line"
-  },
-  {
-   "fieldname": "key_achievement",
-   "fieldtype": "Small Text",
-   "label": "Key Achievement"
-  },
-  {
-   "fieldname": "column_break_25",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "key_challenge_action",
-   "fieldtype": "Small Text",
-   "label": "Key Challenge and Action"
-  },
-  {
-   "fieldname": "other_issues",
-   "fieldtype": "Small Text",
-   "label": "Other Issues"
-  },
-  {
-   "fieldname": "tab_trend",
-   "fieldtype": "Tab Break",
-   "label": "Trend"
-  },
-  {
-   "description": "Read from the saved Weekly HR Reports of the weeks around this one (not recomputed); — where a week has no report.",
+   "description": "Read from the saved Weekly HR Reports of the weeks around this one (not recomputed); — where a week has no report. Formula: this week's calculation.",
    "fieldname": "sec_trend",
    "fieldtype": "Section Break",
    "label": "Trend"
@@ -1175,10 +1149,8 @@
    "read_only": 1
   },
   {
-   "fieldname": "daily_bed_target",
-   "fieldtype": "Int",
-   "label": "Daily Bed Target",
-   "read_only": 1
+   "fieldname": "column_break_25",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "bed_length_m",
@@ -1187,48 +1159,256 @@
    "read_only": 1
   },
   {
+   "collapsible": 1,
+   "description": "The formula printed under each figure, with this week's numbers. Built at Fetch and refreshed on every save.",
+   "fieldname": "sec_formulas",
+   "fieldtype": "Section Break",
+   "label": "Print Captions"
+  },
+  {
+   "description": "Keyed by figure; read by the print format.",
+   "fieldname": "formulas",
+   "fieldtype": "JSON",
+   "label": "Formulas",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tab_entered_by_hr",
+   "fieldtype": "Tab Break",
+   "label": "Entered by HR"
+  },
+  {
+   "description": "Entered by HR: no system record holds outsourced staff.",
+   "fieldname": "sec_outsourced",
+   "fieldtype": "Section Break",
+   "label": "Outsourced Staff (Mut & SH)"
+  },
+  {
+   "fieldname": "outsourced",
+   "fieldtype": "Table",
+   "label": "Outsourced",
+   "options": "Weekly HR Report Outsourced"
+  },
+  {
+   "description": "One row per meal (Lunch, Uji). Fetch Figures fills Cost / Pax from Daily Meal Cost and Pax / Day and Days from Meal Checkin when they hold the week; otherwise the values entered here stay.",
+   "fieldname": "sec_canteen",
+   "fieldtype": "Section Break",
+   "label": "Canteen"
+  },
+  {
+   "fieldname": "canteen",
+   "fieldtype": "Table",
+   "label": "Canteen",
+   "options": "Weekly HR Report Canteen"
+  },
+  {
+   "description": "Sum of Total Cost over the canteen rows.",
+   "fieldname": "canteen_total",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Canteen Total (KSh)",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_26",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "default_ot_rate",
+   "description": "Sum of Cost / Pax over the canteen rows: one of each meal per person per day.",
+   "fieldname": "canteen_daily_cost",
    "fieldtype": "Currency",
-   "label": "Default OT Rate",
+   "label": "Daily Combined Meal Cost (per person)",
    "read_only": 1
   },
   {
-   "fieldname": "default_daily_wage",
-   "fieldtype": "Currency",
-   "label": "Default Daily Wage",
-   "read_only": 1
+   "description": "Entered by HR: Mutara overtime is not in the system.",
+   "fieldname": "sec_overtime_mutara",
+   "fieldtype": "Section Break",
+   "label": "Overtime – Mutara"
+  },
+  {
+   "description": "Entered by HR.",
+   "fieldname": "ot_mutara_hours",
+   "fieldtype": "Float",
+   "label": "OT Hours – Mutara"
   },
   {
    "fieldname": "column_break_27",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "weekly_casual_wage_budget",
+   "description": "Entered by HR.",
+   "fieldname": "ot_mutara_cost",
    "fieldtype": "Currency",
-   "label": "Casual Wage Budget",
+   "label": "OT Cost – Mutara"
+  },
+  {
+   "description": "Entered by HR. LTI days and sick days print on the action tracker page.",
+   "fieldname": "sec_health_safety",
+   "fieldtype": "Section Break",
+   "label": "Health, Safety and Welfare"
+  },
+  {
+   "fieldname": "hs_items",
+   "fieldtype": "Table",
+   "label": "H&S and Welfare",
+   "options": "Weekly HR Report HS Item"
+  },
+  {
+   "description": "No Disciplinary Warning level or Disciplinary Case field records a show-cause letter, so HR enters the count.",
+   "fieldname": "sec_er_entered",
+   "fieldtype": "Section Break",
+   "label": "Employee Relations (entered)"
+  },
+  {
+   "description": "Entered by HR.",
+   "fieldname": "show_cause_letters",
+   "fieldtype": "Int",
+   "label": "Show Cause Letters Issued"
+  },
+  {
+   "fieldname": "column_break_28",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "warning_theme",
+   "fieldtype": "Small Text",
+   "label": "Warnings – Theme"
+  },
+  {
+   "fieldname": "er_notes",
+   "fieldtype": "Small Text",
+   "label": "Other ER Notes"
+  },
+  {
+   "description": "Planned and actual beds come from Work Management; enter the reason for any shortfall. Pre-filled from the Actuals' short reason.",
+   "fieldname": "sec_bed_shortfall",
+   "fieldtype": "Section Break",
+   "label": "Bed-making Shortfall Reasons"
+  },
+  {
+   "fieldname": "bed_days",
+   "fieldtype": "Table",
+   "label": "Bed Making by Day",
+   "options": "Weekly HR Report Bed Day"
+  },
+  {
+   "fieldname": "sec_area_status",
+   "fieldtype": "Section Break",
+   "label": "Area Status"
+  },
+  {
+   "fieldname": "rag",
+   "fieldtype": "Table",
+   "label": "Functional-area RAG",
+   "options": "Weekly HR Report RAG"
+  },
+  {
+   "fieldname": "sec_commentary",
+   "fieldtype": "Section Break",
+   "label": "Commentary"
+  },
+  {
+   "fieldname": "week_in_one_line",
+   "fieldtype": "Small Text",
+   "label": "The Week in One Line"
+  },
+  {
+   "fieldname": "key_achievement",
+   "fieldtype": "Small Text",
+   "label": "Key Achievement"
+  },
+  {
+   "fieldname": "column_break_29",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "key_challenge_action",
+   "fieldtype": "Small Text",
+   "label": "Key Challenge and Action"
+  },
+  {
+   "fieldname": "tab_action_tracker",
+   "fieldtype": "Tab Break",
+   "label": "Action Tracker"
+  },
+  {
+   "description": "Copy Open Actions from Previous Week (toolbar) brings in last week's actions not marked done.",
+   "fieldname": "sec_action_tracker",
+   "fieldtype": "Section Break",
+   "label": "Action Tracker"
+  },
+  {
+   "fieldname": "actions",
+   "fieldtype": "Table",
+   "label": "Action Tracker",
+   "options": "Weekly HR Report Action"
+  },
+  {
+   "description": "One issue per line; printed as bullets under the action tracker.",
+   "fieldname": "sec_other_issues",
+   "fieldtype": "Section Break",
+   "label": "Other Issues"
+  },
+  {
+   "fieldname": "other_issues",
+   "fieldtype": "Small Text",
+   "label": "Other Issues"
+  },
+  {
+   "fieldname": "tab_data_quality",
+   "fieldtype": "Tab Break",
+   "label": "Data Quality"
+  },
+  {
+   "description": "What the figures could not use, or should be checked. Fix the source records, then Fetch Figures again.",
+   "fieldname": "sec_data_quality",
+   "fieldtype": "Section Break",
+   "label": "Data Quality"
+  },
+  {
+   "description": "Source gaps found at the last Fetch.",
+   "fieldname": "data_quality",
+   "fieldtype": "Table",
+   "label": "Notes",
+   "options": "Weekly HR Report Issue",
    "read_only": 1
   },
   {
-   "fieldname": "weekly_ot_budget",
-   "fieldtype": "Currency",
-   "label": "OT Budget",
+   "description": "In post but matched by no category rule: add a rule or fix the employee.",
+   "fieldname": "uncategorised",
+   "fieldtype": "Table",
+   "label": "Uncategorised Staff",
+   "options": "Weekly HR Report Issue",
    "read_only": 1
   },
   {
-   "fieldname": "weekly_canteen_budget",
-   "fieldtype": "Currency",
-   "label": "Canteen Budget",
+   "description": "Inactive or Left with no Relieving Date: set one on the employee.",
+   "fieldname": "exit_date_issues",
+   "fieldtype": "Table",
+   "label": "Exit Dates Taken from the Version Log",
+   "options": "Weekly HR Report Issue",
+   "read_only": 1
+  },
+  {
+   "fieldname": "suspect_absences",
+   "fieldtype": "Table",
+   "label": "Suspect Absences",
+   "options": "Weekly HR Report Issue",
+   "read_only": 1
+  },
+  {
+   "fieldname": "missing_attendance",
+   "fieldtype": "Table",
+   "label": "Days with No Attendance",
+   "options": "Weekly HR Report Issue",
    "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-14 00:00:00",
+ "modified": "2026-12-14 16:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Weekly HR Report",

@@ -5,17 +5,20 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "meal",
+  "meal_type",
+  "schedule",
   "pax_per_day",
   "days",
+  "total_cost",
+  "total_pax",
   "cost_per_pax",
-  "amount",
-  "is_auto"
+  "source"
  ],
  "fields": [
   {
-   "columns": 2,
-   "fieldname": "meal",
+   "columns": 1,
+   "description": "Lunch, Uji…; matched by name to Daily Meal Cost and Meal Checkin meal types.",
+   "fieldname": "meal_type",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Meal",
@@ -23,6 +26,14 @@
   },
   {
    "columns": 2,
+   "description": "e.g. Mon–Sat, 1 pm.",
+   "fieldname": "schedule",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Schedule"
+  },
+  {
+   "columns": 1,
    "fieldname": "pax_per_day",
    "fieldtype": "Float",
    "in_list_view": 1,
@@ -36,33 +47,45 @@
    "label": "Days"
   },
   {
-   "columns": 2,
-   "fieldname": "cost_per_pax",
+   "columns": 1,
+   "description": "Entered by HR (or from Daily Meal Cost × Meal Checkin).",
+   "fieldname": "total_cost",
    "fieldtype": "Currency",
    "in_list_view": 1,
-   "label": "Cost / Pax"
-  },
-  {
-   "columns": 2,
-   "description": "Pax/day × days × cost/pax when all three are set; otherwise type the amount.",
-   "fieldname": "amount",
-   "fieldtype": "Currency",
-   "in_list_view": 1,
-   "label": "Amount"
+   "label": "Total Cost"
   },
   {
    "columns": 1,
-   "fieldname": "is_auto",
-   "fieldtype": "Check",
+   "description": "Pax / day × days.",
+   "fieldname": "total_pax",
+   "fieldtype": "Float",
    "in_list_view": 1,
-   "label": "From Daily Meal Cost",
+   "label": "Total Pax",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "description": "Total cost ÷ total pax.",
+   "fieldname": "cost_per_pax",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Cost / Pax",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "description": "Entered, or the system records Fetch Figures read.",
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Source",
    "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-14 00:00:00",
+ "modified": "2026-12-14 16:00:00",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Weekly HR Report Canteen",

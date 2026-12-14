@@ -58,16 +58,20 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		settings.set("excluded_employees", [])
 		settings.cumulative_exits_from = "2025-01-01"
 		settings.bed_making_task = None
-		settings.daily_bed_target = 10
 		settings.bed_length_m = 40
-		settings.default_daily_wage = 400
-		settings.default_ot_rate = 75
+		settings.show_formulas_on_print = 1
+		settings.set("exit_reason_map", [{"reason_for_leaving": "resigned", "report_as": "Resignation"}])
 		settings.flags.ignore_permissions = True
 		settings.save()
 
+		# Work Management Settings as the site has them would leak in: pin them.
+		self.wm = frappe._dict(
+			current_daily_wage=0, pay_weekly_off_on_full_attendance=1, weekly_off_bonus_amount=400
+		)
 		for target, replacement in (
 			("employee_filters", lambda company: {"name": ("in", self.names or ["-"])}),
 			("get_exempt_employees", lambda: list(self.exempt)),
+			("get_wm_settings", lambda: frappe._dict(self.wm)),
 		):
 			patcher = patch.object(figures, target, side_effect=replacement)
 			patcher.start()
@@ -156,6 +160,9 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		self.assertEqual(doc.name, "WHR-2025-W10")
 		self.assertEqual([r.item for r in doc.hs_items], list(figures.HS_ITEMS))
 		self.assertEqual([r.area for r in doc.rag], list(figures.RAG_AREAS))
+		self.assertEqual(
+			[(r.meal_type, r.source) for r in doc.canteen], [("Lunch", "Entered"), ("Uji", "Entered")]
+		)
 		with self.assertRaises(frappe.ValidationError):
 			self.report()  # one per company and week
 		with self.assertRaises(frappe.ValidationError):
@@ -288,20 +295,26 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		self.assertAlmostEqual(doc.cumulative_turnover, 30.0)
 		exit_row = next(r for r in doc.movements if r.movement == "Exit")
 		self.assertEqual((exit_row.reason, exit_row.category), ("Resigned", "Casual"))
+		self.assertEqual(exit_row.reason_group, "Resignation")  # mapped case-insensitively
+		self.assertEqual(doc.exit_reason_labels, "Resignation")
+		self.assertEqual(figures.reason_group("Deserted", {"resigned": "Resignation"}), "Other")
+		self.assertEqual(figures.reason_group("  ", {}), "Not recorded")
+		self.assertEqual(json.loads(doc.formulas)["weekly_turnover"], "1 exits \u00f7 10 headcount")
 
 	# --- fetch keeps manual sections ------------------------------------------------------
 
-	def test_fetch_keeps_manual_sections_and_bed_columns(self):
+	def test_fetch_keeps_entered_sections(self):
 		self.employee("Worker")
 		doc = self.report(
 			outsourced=[{"party": "Mutara operators", "male": 3, "female": 1}],
 			week_in_one_line="A steady week",
 			show_cause_letters=2,
-			override_warnings=1,
-			warnings_manual=5,
 			ot_mutara_hours=4,
 			ot_mutara_cost=300,
-			canteen=[{"meal": "Lunch", "pax_per_day": 47, "days": 6, "cost_per_pax": 50}],
+			canteen=[
+				{"meal_type": "Lunch", "pax_per_day": 47, "days": 6, "total_cost": 31041.22},
+				{"meal_type": "Uji", "pax_per_day": 80, "days": 6, "total_cost": 4234.50},
+			],
 			actions=[{"area": "Workforce", "highlight": "Fill vacancy", "status": "Amber"}],
 		)
 		doc.hs_items[0].count = 3
@@ -309,25 +322,41 @@ class TestWeeklyHRReport(IntegrationTestCase):
 		doc.save()
 		fetch_figures(doc.name)
 		doc = frappe.get_doc(figures.REPORT, doc.name)
-		monday = doc.bed_days[0]
-		monday.expected_override = 7
-		monday.reason = "Rain"
-		doc.bed_days[1].non_working = 1
+		doc.bed_days[0].reason = "Rain"
 		doc.save()
 
 		fetch_figures(doc.name)
 		doc = frappe.get_doc(figures.REPORT, doc.name)
 		self.assertEqual(doc.week_in_one_line, "A steady week")
-		self.assertEqual((doc.show_cause_letters, doc.warnings_issued), (2, 5))
+		self.assertEqual((doc.show_cause_letters, doc.warnings_issued), (2, 0))  # warnings: system only
 		self.assertEqual((doc.outsourced_total, doc.workforce_total), (4, 5))
 		self.assertEqual((doc.hs_items[0].count, doc.rag[0].status), (3, "Green"))
 		self.assertEqual([a.highlight for a in doc.actions], ["Fill vacancy"])
-		self.assertEqual(doc.canteen_total, 47 * 6 * 50)
+		lunch = doc.canteen[0]
+		# HR enters the total; cost per pax is derived from it.
+		self.assertEqual((lunch.total_pax, lunch.cost_per_pax, lunch.source), (282, 110.08, "Entered"))
+		self.assertEqual(doc.canteen_total, 35275.72)
+		self.assertAlmostEqual(doc.canteen_daily_cost, 110.08 + 8.82)  # one of each meal per person
 		self.assertEqual(doc.ot_total_cost, 300)
-		self.assertEqual((doc.bed_days[0].expected_override, doc.bed_days[0].reason), (7, "Rain"))
-		self.assertEqual([r.expected_beds for r in doc.bed_days], [7, 0, 10, 10, 10, 10])
-		self.assertEqual(doc.beds_expected, 47)
-		self.assertEqual(doc.total_labour_cost, doc.total_casual_wages + 300 + 47 * 6 * 50)
+		# OT and canteen have no budget in the system: their budget = actual.
+		self.assertAlmostEqual(doc.labour_budget, doc.week_estimate + 300 + 35275.72)
+		self.assertAlmostEqual(doc.budget_variance, doc.casual_wage_variance)
+		self.assertEqual(doc.bed_days[0].reason, "Rain")
+		self.assertEqual([r.expected_beds for r in doc.bed_days], [0] * 6)  # no Planner, no target
+		self.assertEqual(doc.total_labour_cost, doc.total_casual_wages + 300 + doc.canteen_total)
+		formulas = json.loads(doc.formulas)
+		self.assertEqual(
+			formulas["canteen:Lunch"], "KSh 31,041.22 \u00f7 282 pax (47 \u00d7 6 days) (entered by HR)"
+		)
+		self.assertEqual(formulas["canteen_daily_cost"], "1 Lunch (KSh 110.08) + 1 Uji (KSh 8.82)")
+		self.assertEqual(formulas["workforce_total"], "0 mgmt + 1 casuals + 4 outsourced")
+		self.assertIn("No bed-making Task", [r.issue for r in doc.data_quality])
+
+		# An entered value changed on the form updates its caption on save, without a Fetch.
+		doc.canteen[0].pax_per_day = 40
+		doc.save()
+		self.assertEqual(doc.canteen[0].cost_per_pax, round(31041.22 / 240, 2))
+		self.assertIn("240 pax", json.loads(doc.formulas)["canteen:Lunch"])
 
 	def test_submitted_report_is_frozen_and_actions_copy_forward(self):
 		self.employee("Worker")
@@ -370,63 +399,221 @@ class TestWeeklyHRReport(IntegrationTestCase):
 			"Meal Checkin",
 			"Disciplinary Case",
 			"Disciplinary Warning",
+			"Work Management Planner",
+			"Staffing Plan",
 		}
 		with patch.object(figures, "has_doctype", side_effect=lambda dt: dt not in absent and real(dt)):
 			self.assertEqual(figures.get_work_actuals(MONDAY, SUNDAY), [])
 			doc = self.fetched()
 		self.assertEqual((doc.beds_actual, doc.casual_wages, doc.rest_day_casuals), (0, 0, 0))
 		self.assertEqual((doc.ot_altura_hours, doc.ot_altura_cost), (0, 0))
-		self.assertEqual((doc.disc_outstanding, doc.warnings_auto), (0, 0))
-		self.assertEqual(doc.canteen_source, "Manual")
+		self.assertEqual((doc.disc_outstanding, doc.warnings_issued), (0, 0))
+		self.assertEqual({r.source for r in doc.canteen}, {"Entered"})
 		self.assertEqual(doc.own_total, 1)
 
-	def test_work_actuals_wages_rest_day_and_cost_per_metre(self):
-		if not (
-			figures.has_doctype("Work Management Actuals") and figures.has_doctype("Work Actuals Employee")
+	def insert(self, doctype, **values):
+		"""db_insert a row without its controller (other apps' validations are not under test)."""
+		doc = frappe.new_doc(doctype)
+		doc.update(values)
+		doc.name = f"_T-WHR-{frappe.generate_hash(length=10)}"
+		doc.db_insert()
+		return doc
+
+	def test_work_actuals_wages_baseline_and_cost_per_metre(self):
+		if not all(
+			figures.has_doctype(dt)
+			for dt in ("Work Management Actuals", "Work Actuals Employee", figures.WM_PLANNER)
 		):
 			self.skipTest("work_management is not installed")
-		casual = (
-			self.employee("Bed maker", custom_daily_wage=450)
-			if frappe.db.has_column("Employee", "custom_daily_wage")
-			else self.employee("Bed maker")
-		)
+		if not frappe.db.has_column("Employee", "custom_daily_wage"):
+			self.skipTest("Employee has no Daily Wage")
+		casual = self.employee("Bed maker", custom_daily_wage=400)
+		self.employee("Electrician", custom_daily_wage=2300)
+		self.employee("Idle casual", custom_daily_wage=400)
 		manager = self.employee("Supervisor", MGMT_DESIGNATION)
-		frappe.db.set_single_value(figures.SETTINGS, "default_daily_wage", 400)
 		task = frappe.get_doc({"doctype": "Task", "subject": "_Test WHR Bed Making"}).insert().name
 		frappe.db.set_single_value(figures.SETTINGS, "bed_making_task", task)
-		actuals = frappe.new_doc("Work Management Actuals")
-		actuals.update({"task": task, "from_date": MONDAY, "to_date": add_days(MONDAY, 1), "docstatus": 1})
-		actuals.name = f"_T-WHR-WMA-{frappe.generate_hash(length=8)}"
-		actuals.db_insert()
+		for day, qty in ((0, 2), (1, 1)):
+			date = add_days(MONDAY, day)
+			self.insert(
+				figures.WM_PLANNER,
+				company=self.company,
+				task=task,
+				from_date=date,
+				to_date=date,
+				working_days=1,
+				daily_target=1,
+				people_per_day=qty,
+				person_days=qty,
+				quantity=qty,
+				docstatus=1,
+			)
+		actuals = self.insert(
+			"Work Management Actuals", task=task, from_date=MONDAY, to_date=add_days(MONDAY, 1), docstatus=1
+		)
 		rows = [
-			(casual, MONDAY, 1, 450, 1),
-			(casual, add_days(MONDAY, 1), 1, 450, 1),
+			(casual, MONDAY, 1, 400, 1),
+			(casual, add_days(MONDAY, 1), 1, 400, 1),
 			(manager, MONDAY, 1, 0, 0),  # salaried: beds count, no pay
 		]
 		for i, (employee, date, qty, amount, in_payroll) in enumerate(rows, start=1):
-			row = frappe.new_doc("Work Actuals Employee")
-			row.update(
-				{
-					"parent": actuals.name,
-					"parenttype": "Work Management Actuals",
-					"parentfield": "employees",
-					"idx": i,
-					"employee": employee,
-					"work_date": date,
-					"actual_quantity": qty,
-					"amount": amount,
-					"count_in_payroll": in_payroll,
-				}
+			self.insert(
+				"Work Actuals Employee",
+				parent=actuals.name,
+				parenttype="Work Management Actuals",
+				parentfield="employees",
+				idx=i,
+				employee=employee,
+				work_date=date,
+				actual_quantity=qty,
+				amount=amount,
+				count_in_payroll=in_payroll,
 			)
-			row.name = f"_T-WHR-WAE-{frappe.generate_hash(length=8)}"
-			row.db_insert()
 
 		doc = self.fetched()
-		self.assertEqual((doc.casual_wages, doc.casual_wage_days, doc.bed_maker_wages), (900, 2, 900))
-		self.assertEqual(doc.rest_day_casuals, 1)
-		# Worked days pay the casual's own 450; the rest day is the flat 400 default.
-		self.assertEqual(doc.rest_day_amount, 400)
-		self.assertEqual(doc.total_casual_wages, 900 + 400)
-		self.assertEqual(doc.beds_actual, 3)
+		# Baseline: every casual in post at their own Daily Wage.
+		self.assertEqual(doc.casual_daily_baseline, 400 + 2300 + 400)
+		self.assertEqual((doc.week_estimate, doc.month_estimate), (3100 * 7, 3100 * 30))
+		formulas = json.loads(doc.formulas)
+		self.assertEqual(formulas["casual_daily_baseline"], "(2 \u00d7 400) + (1 \u00d7 2,300)")
+		self.assertEqual((doc.casual_wages, doc.casual_wage_days, doc.bed_maker_wages), (800, 2, 800))
+		# Rest day: one per casual who worked, at the WM weekly off-day amount.
+		self.assertEqual((doc.rest_day_casuals, doc.rest_day_rate, doc.rest_day_amount), (1, 400, 400))
+		self.assertEqual(doc.total_casual_wages, 1200)
+		self.assertEqual((doc.casual_wage_budget, doc.casual_wage_variance), (21700, 21700 - 1200))
+		# Planned beds from the Planner; plan = actual every day is flagged.
+		self.assertEqual([r.expected_beds for r in doc.bed_days[:2]], [2, 1])
+		self.assertEqual((doc.beds_expected, doc.beds_actual, doc.beds_achievement), (3, 3, 100))
+		self.assertIn("Plan equals actual every day", [r.issue for r in doc.data_quality])
 		self.assertEqual(doc.metres_actual, 120)
-		self.assertAlmostEqual(doc.cost_per_metre, 900 / 120)
+		self.assertAlmostEqual(doc.cost_per_metre, 800 / 120)
+		# Target: daily wage / (planned beds per person per day x bed length). WM's wage is 0
+		# here, so the most common casual Daily Wage is used, and that is reported.
+		self.assertEqual((doc.daily_wage, doc.bed_daily_target), (400, 1))
+		self.assertAlmostEqual(doc.target_cost_per_metre, 400 / 40)
+		self.assertIn("WM daily wage not set", [r.issue for r in doc.data_quality])
+
+		self.wm.current_daily_wage = 500
+		self.wm.pay_weekly_off_on_full_attendance = 0
+		doc = self.refetch(doc)
+		self.assertEqual(doc.daily_wage, 500)
+		self.assertAlmostEqual(doc.target_cost_per_metre, 500 / 40)
+		self.assertEqual((doc.rest_day_casuals, doc.rest_day_amount), (0, 0))
+
+	def refetch(self, doc):
+		fetch_figures(doc.name)
+		return frappe.get_doc(figures.REPORT, doc.name)
+
+	def test_overtime_priced_from_overtime_type_never_a_default(self):
+		if not (figures.has_doctype("Bulk Overtime") and figures.has_doctype("Overtime Type")):
+			self.skipTest("HRMS overtime is not installed")
+		worker = self.employee("Worker")
+		for name, rate in (("_Test WHR OT Set", 50), ("_Test WHR OT Unset", 0)):
+			if not frappe.db.exists("Overtime Type", name):
+				ot = frappe.new_doc("Overtime Type")
+				ot.update({"standard_multiplier": 1.5, "hourly_rate": rate})
+				ot.name = name
+				ot.db_insert()
+		bulk = self.insert(
+			"Bulk Overtime", company=self.company, from_date=MONDAY, to_date=SUNDAY, docstatus=1
+		)
+		for i, (hours, ot_type) in enumerate(((4, "_Test WHR OT Set"), (2, "_Test WHR OT Unset")), start=1):
+			self.insert(
+				"Bulk Overtime Entry",
+				parent=bulk.name,
+				parenttype="Bulk Overtime",
+				parentfield="bulk_overtime_entries",
+				idx=i,
+				employee=worker,
+				overtime_date=add_days(MONDAY, i),
+				approved_hours=hours,
+				overtime_type=ot_type,
+			)
+		doc = self.fetched()
+		self.assertEqual(doc.ot_altura_hours, 6)
+		self.assertEqual(doc.ot_altura_cost, 4 * 50 * 1.5)  # the unset type's 2 h are priced at 0
+		self.assertEqual((doc.ot_altura_rate, doc.ot_rate_label), (75, "1.5\u00d7 @ KSh 75.00/hr"))
+		notes = [r.detail for r in doc.data_quality if r.issue == "OT rate not set"]
+		self.assertEqual(len(notes), 1)
+		self.assertIn("_Test WHR OT Unset", notes[0])
+		trend = {r.indicator: r for r in doc.trend}
+		self.assertIn("Overtime hours & cost \u2013 Altura (1.5\u00d7 @ KSh 75.00/hr)", trend)
+
+	def test_establishment_from_staffing_plan(self):
+		if not figures.has_doctype("Staffing Plan"):
+			self.skipTest("Staffing Plan is not installed")
+		for i in range(3):
+			self.employee(f"Staff {i}")
+		# The site's own plans may cover the test week too: count on top of them.
+		before, plans = figures.get_establishment(self.company, SUNDAY)
+		plan = self.insert(
+			"Staffing Plan", company=self.company, from_date="2025-01-01", to_date="2025-12-31", docstatus=1
+		)
+		for i, n in enumerate((2, 3), start=1):
+			self.insert(
+				"Staffing Plan Detail",
+				parent=plan.name,
+				parenttype="Staffing Plan",
+				parentfield="staffing_details",
+				idx=i,
+				designation=CASUAL_DESIGNATION,
+				number_of_positions=n,
+			)
+		doc = self.fetched()
+		self.assertEqual(doc.establishment, before + 5)
+		formula = json.loads(doc.formulas)["establishment"]
+		parts = set(formula.removesuffix(" positions").split(" + "))
+		self.assertEqual(parts, {f"{name}: {n}" for name, n in [*plans, (plan.name, 5)]})
+		self.assertNotIn("Establishment below headcount", [r.issue for r in doc.data_quality])
+		row = next(r for r in doc.trend if r.indicator == "Establishment (expected workforce)")
+		self.assertEqual((row.week_3, row.formula), (str(before + 5), formula))
+		self.assertFalse(doc.establishment_short)
+
+		# A plan below the headcount in post is no establishment: "—", exits % of headcount.
+		doc.append("outsourced", {"party": "Contractors", "male": before + 5, "female": 0})
+		doc.save()
+		self.assertTrue(doc.establishment_short)
+		self.assertEqual(
+			json.loads(doc.formulas)["establishment"],
+			f"Staffing Plan covers only {before + 5} positions; % of headcount",
+		)
+		rows = {r.indicator: r for r in doc.trend}
+		self.assertEqual(rows["Establishment (expected workforce)"].week_3, "\u2014")
+		self.assertIn("Employee exits (% of headcount)", rows)
+
+	def test_canteen_from_daily_meal_cost_and_meal_checkin(self):
+		if not (figures.has_doctype("Daily Meal Cost") and figures.has_doctype("Meal Checkin")):
+			self.skipTest("upande_ta is not installed")
+		worker = self.employee("Eater")
+		for day, cost in ((0, 100), (1, 120)):
+			date = add_days(MONDAY, day)
+			meal_cost = self.insert("Daily Meal Cost", date=date, company=self.company)
+			self.insert(
+				"Daily Meal Cost Item",
+				parent=meal_cost.name,
+				parenttype="Daily Meal Cost",
+				parentfield="meals",
+				idx=1,
+				meal_type="Lunch",
+				cost_per_meal=cost,
+			)
+			for _n in range(day + 1):  # 1 lunch on Monday, 2 on Tuesday
+				self.insert("Meal Checkin", employee=worker, log_type="Lunch", time=f"{date} 13:00:00")
+		doc = self.fetched(canteen=[{"meal_type": "Uji", "pax_per_day": 10, "days": 5, "total_cost": 450}])
+		rows = {r.meal_type: r for r in doc.canteen}
+		lunch = rows["Lunch"]
+		self.assertEqual((lunch.days, lunch.pax_per_day), (2, 1.5))
+		self.assertEqual(lunch.total_cost, 100 * 1 + 120 * 2)  # each day's checkins at that day's cost
+		self.assertEqual(lunch.cost_per_pax, round(340 / 3, 2))
+		self.assertEqual(lunch.source, "Meal Checkin / Daily Meal Cost")
+		self.assertEqual((rows["Uji"].total_cost, rows["Uji"].source), (450, "Entered"))
+
+	def test_formulas_follow_the_print_setting(self):
+		from upande_hr.weekly_hr_report.print_assets import weekly_hr_report_formulas
+
+		self.employee("Worker")
+		doc = self.fetched()
+		self.assertIn("att_rate", weekly_hr_report_formulas(doc.formulas))
+		frappe.db.set_single_value(figures.SETTINGS, "show_formulas_on_print", 0)
+		self.assertEqual(weekly_hr_report_formulas(doc.formulas), {})
+		self.assertIn("att_rate", weekly_hr_report_formulas(doc.formulas, 1))  # basis columns
