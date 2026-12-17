@@ -1,0 +1,107 @@
+import unittest
+
+import frappe
+from frappe.utils import add_days, nowdate
+
+COMPANY = "Karen Roses"
+FARM_A = "Kapkolia"
+FARM_B = "Simotwo"
+DESIGNATION = "_Test Farm Picker"
+
+
+class TestJobOfferFarm(unittest.TestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("test_job_offer")
+		self.addCleanup(frappe.db.rollback, save_point="test_job_offer")
+		original = frappe.db.get_single_value("HR Settings", "check_vacancies")
+		self.addCleanup(frappe.db.set_single_value, "HR Settings", "check_vacancies", original)
+		frappe.db.set_single_value("HR Settings", "check_vacancies", 1)
+		if not frappe.db.exists("Designation", DESIGNATION):
+			frappe.get_doc({"doctype": "Designation", "designation_name": DESIGNATION}).insert()
+		self.n = 0
+		self.openings = {}  # one opening per farm; more would hit the plan's opening limit
+
+	def make_plan(self, farm=None, vacancies=2):
+		plan = frappe.get_doc(
+			{
+				"doctype": "Staffing Plan",
+				"__newname": f"_Test JOf SP {frappe.generate_hash(length=6)}",
+				"company": COMPANY,
+				"from_date": add_days(nowdate(), -1),
+				"to_date": add_days(nowdate(), 90),
+				"custom_is_farm_plan": 1 if farm else 0,
+				"custom_farm": farm,
+				"staffing_details": [
+					{"designation": DESIGNATION, "vacancies": vacancies, "estimated_cost_per_position": 1000}
+				],
+			}
+		)
+		plan.insert()
+		plan.submit()
+		return plan
+
+	def make_applicant(self, farm=None):
+		self.n += 1
+		job_title = None
+		if farm and farm in self.openings:
+			job_title = self.openings[farm]
+		elif farm:
+			job_title = frappe.get_doc(
+				{
+					"doctype": "Job Opening",
+					"job_title": f"{DESIGNATION} {frappe.generate_hash(length=6)}",
+					"designation": DESIGNATION,
+					"company": COMPANY,
+					"status": "Open",
+					"custom_farm": farm,
+				}
+			).insert(ignore_permissions=True).name
+			self.openings[farm] = job_title
+		return frappe.get_doc(
+			{
+				"doctype": "Job Applicant",
+				"applicant_name": f"JOfTest {self.n}",
+				"email_id": f"jofer{self.n}_{frappe.generate_hash(length=5)}@example.com",
+				"status": "Open",
+				"job_title": job_title,
+			}
+		).insert(ignore_permissions=True, ignore_mandatory=True)
+
+	def make_offer(self, applicant, submit=True):
+		offer = frappe.get_doc(
+			{
+				"doctype": "Job Offer",
+				"job_applicant": applicant.name,
+				"applicant_name": applicant.applicant_name,
+				"applicant_email": applicant.email_id,
+				"designation": DESIGNATION,
+				"company": COMPANY,
+				"offer_date": nowdate(),
+				"status": "Awaiting Response",
+				# other installed apps (cova_clinic_integration) make these mandatory for this company
+				"national_id": "12345678",
+				"phone_number": "0700000000",
+			}
+		)
+		offer.insert()
+		if submit:
+			offer.submit()
+		return offer
+
+	def test_offers_counted_per_farm(self):
+		self.make_plan(FARM_A)
+		self.make_plan(FARM_B)
+		for _ in range(2):
+			self.make_offer(self.make_applicant(FARM_A))
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_offer(self.make_applicant(FARM_A), submit=False)
+		self.assertIn("no vacancies", str(ctx.exception))
+		self.make_offer(self.make_applicant(FARM_B))  # B plan still has room
+
+	def test_offer_without_opening_uses_company_plan(self):
+		self.make_plan(None, vacancies=1)
+		self.make_offer(self.make_applicant())
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_offer(self.make_applicant(), submit=False)
+		self.assertIn("no vacancies", str(ctx.exception))

@@ -109,6 +109,7 @@ override_doctype_class = {
 	"Leave Application": "upande_hr.overrides.leave_application.CustomLeaveApplication",
 	"Staffing Plan": "upande_hr.overrides.staffing_plan.CustomStaffingPlan",
 	"Job Opening": "upande_hr.overrides.job_opening.CustomJobOpening",
+	"Job Offer": "upande_hr.overrides.job_offer.CustomJobOffer",
 }
 
 # Installation

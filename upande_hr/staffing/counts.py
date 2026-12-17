@@ -63,6 +63,11 @@ def get_active_plans(
 	back to the parent company like stock HRMS does.
 	"""
 	frappe.has_permission("Staffing Plan", "read", throw=True)
+	return _get_active_plans(company, designation, farm, from_date, to_date)
+
+
+def _get_active_plans(company, designation, farm, from_date, to_date) -> list[dict]:
+	"""Permission-free core of get_active_plans, for use inside document validation."""
 	if not company or not designation:
 		frappe.throw(_("Please select Company and Designation"))
 
@@ -88,7 +93,7 @@ def get_active_plans(
 	if not plans and not farm:
 		parent_company = frappe.get_cached_value("Company", company, "parent_company")
 		if parent_company:
-			return get_active_plans(parent_company, designation, None, from_date, to_date)
+			return _get_active_plans(parent_company, designation, None, from_date, to_date)
 	return plans
 
 
