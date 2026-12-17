@@ -8,7 +8,7 @@ app_license = "mit"
 # Apps
 # ------------------
 
-required_apps = ["upande_stores"]
+required_apps = ["upande_stores", "upande_core"]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
@@ -104,7 +104,8 @@ override_doctype_dashboards = {"Employee": "upande_hr.overrides.employee_dashboa
 
 override_doctype_class = {
 	"Compensatory Leave Request": "upande_hr.overrides.compensatory_leave_request.CustomCompensatoryLeaveRequest",
-	"Leave Application": "upande_hr.overrides.leave_application.CustomLeaveApplication"
+	"Leave Application": "upande_hr.overrides.leave_application.CustomLeaveApplication",
+	"Staffing Plan": "upande_hr.overrides.staffing_plan.CustomStaffingPlan",
 }
 
 # Installation

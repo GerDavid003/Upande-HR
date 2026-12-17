@@ -1,0 +1,85 @@
+import unittest
+
+import frappe
+from frappe.utils import add_days, nowdate
+
+# Existing data on david.local: tests create only a designation and employees,
+# all rolled back in tearDown.
+COMPANY = "Karen Roses"
+FARM_A = "Kapkolia"
+FARM_B = "Simotwo"
+DESIGNATION = "_Test Farm Picker"
+
+
+class TestStaffingPlanFarm(unittest.TestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("test_staffing_plan")
+		if not frappe.db.exists("Designation", DESIGNATION):
+			frappe.get_doc({"doctype": "Designation", "designation_name": DESIGNATION}).insert()
+		self.farm_a, self.farm_b = FARM_A, FARM_B
+		i = 0
+		for farm, n in [(FARM_A, 3), (FARM_B, 2), (None, 1)]:
+			for _ in range(n):
+				i += 1
+				frappe.get_doc(
+					{
+						"doctype": "Employee",
+						"first_name": f"SPTest{i}",
+						"gender": "Male",
+						"date_of_birth": "1990-01-01",
+						"date_of_joining": "2020-01-01",
+						"company": COMPANY,
+						"status": "Active",
+						"designation": DESIGNATION,
+						"custom_farm": farm,
+					}
+				).insert(ignore_permissions=True, ignore_mandatory=True)
+
+	def tearDown(self):
+		frappe.db.rollback(save_point="test_staffing_plan")
+
+	def make_plan(self, **kwargs):
+		doc = {
+			"doctype": "Staffing Plan",
+			"__newname": f"_Test Farm SP {frappe.generate_hash(length=6)}",
+			"company": COMPANY,
+			"from_date": add_days(nowdate(), 1),
+			"to_date": add_days(nowdate(), 90),
+			"staffing_details": [
+				{
+					"designation": DESIGNATION,
+					"vacancies": 4,
+					"estimated_cost_per_position": 1000,
+				}
+			],
+		}
+		doc.update(kwargs)
+		return frappe.get_doc(doc)
+
+	def test_farm_plan_counts_only_farm_employees(self):
+		plan = self.make_plan(custom_is_farm_plan=1, custom_farm=self.farm_a)
+		plan.insert()
+		row = plan.staffing_details[0]
+		self.assertEqual(row.current_count, 3)
+		self.assertEqual(row.number_of_positions, 7)
+		self.assertEqual(row.custom_headcount_cost, 7000)
+		self.assertEqual(plan.custom_total_headcount_cost, 7000)
+		self.assertEqual(plan.total_estimated_budget, 4000)
+
+	def test_company_plan_counts_whole_company(self):
+		plan = self.make_plan()
+		plan.insert()
+		self.assertEqual(plan.staffing_details[0].current_count, 6)
+
+	def test_unticking_clears_farm(self):
+		plan = self.make_plan(custom_is_farm_plan=1, custom_farm=self.farm_a)
+		plan.insert()
+		plan.custom_is_farm_plan = 0
+		plan.save()
+		self.assertIsNone(plan.custom_farm)
+		self.assertEqual(plan.staffing_details[0].current_count, 6)
+
+	def test_farm_required_when_ticked(self):
+		plan = self.make_plan(custom_is_farm_plan=1)
+		self.assertRaises(frappe.MandatoryError, plan.insert)
