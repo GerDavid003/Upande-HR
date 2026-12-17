@@ -156,3 +156,14 @@ class TestJobOfferFarm(unittest.TestCase):
 				"status": "Open",
 			}
 		).insert(ignore_permissions=True).name
+
+	def test_submit_recomputes_forged_farm(self):
+		plan_a = self.make_plan(FARM_A, vacancies=1)
+		self.make_plan(FARM_B, vacancies=1)
+		offer = self.make_offer(self.make_applicant(FARM_A), submit=False)
+		offer.custom_farm = FARM_B  # forged
+		offer.submit()
+		self.assertEqual(frappe.db.get_value("Job Offer", offer.name, "custom_farm"), FARM_A)
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_offer(self.make_applicant(FARM_A), submit=False)
+		self.assertIn(plan_a.name, str(ctx.exception))

@@ -10,7 +10,9 @@ class CustomJobOffer(JobOffer):
 	def validate(self):
 		# The farm is stored on the offer so later edits to the applicant or opening
 		# cannot move a submitted offer between farms.
-		if self.docstatus == 0:
+		# Recompute unless the offer is already submitted in the DB: a submit request
+		# arrives with docstatus 1, so never trust a client-supplied value there.
+		if not frappe.db.get_value("Job Offer", self.name, "docstatus"):
 			self.custom_farm = self.get_applicant_farm()
 		super().validate()
 
