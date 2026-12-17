@@ -133,3 +133,51 @@ class TestBudgetGuide(unittest.TestCase):
 		first = self.make_plan(vacancies=1, submit=True)
 		pos = budget_mod.get_budget_position(self.budget, first.name)
 		self.assertEqual(pos, {"amount": 10000, "committed": 0})
+
+	def make_restricted_user(self):
+		email = "_test_budget_hr@example.com"
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "BudgetHR",
+				"send_welcome_email": 0,
+				"roles": [{"role": "HR User"}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.set_user(email)
+		self.addCleanup(frappe.set_user, "Administrator")
+		return email
+
+	def test_budget_query_requires_budget_read(self):
+		self.make_restricted_user()
+		filters = {"company": COMPANY, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		with self.assertRaises(frappe.PermissionError):
+			budget_mod.budget_query("Budget", "", "name", 0, 20, filters)
+
+	def test_linking_budget_without_read_denied(self):
+		plan = self.make_plan(vacancies=1)
+		plan.custom_budget = None
+		plan.save()
+		self.make_restricted_user()
+		plan = frappe.get_doc("Staffing Plan", plan.name)
+		plan.custom_budget = self.budget
+		with self.assertRaises(frappe.PermissionError):
+			plan.save()
+
+	def test_resave_without_read_keeps_figures(self):
+		plan = self.make_plan(vacancies=1)
+		figures = (plan.custom_budget_amount, plan.custom_budget_committed, plan.custom_budget_balance)
+		self.make_restricted_user()
+		frappe.clear_messages()
+		plan = frappe.get_doc("Staffing Plan", plan.name)
+		plan.save()
+		self.assertEqual(
+			(plan.custom_budget_amount, plan.custom_budget_committed, plan.custom_budget_balance), figures
+		)
+		self.assertEqual(plan.custom_budget, self.budget)
+
+	def test_budget_of_other_farm_rejected(self):
+		other = self.make_budget(FARM_B, "2027", 5000)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_plan(vacancies=1, budget=other)

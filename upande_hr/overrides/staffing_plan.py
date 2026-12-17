@@ -27,6 +27,16 @@ class CustomStaffingPlan(StaffingPlan):
 			self.custom_budget_balance = 0
 			return
 
+		self.validate_budget_scope()
+		if not frappe.has_permission("Budget", "read", doc=self.custom_budget):
+			if self.is_new() or self.has_value_changed("custom_budget"):
+				frappe.throw(
+					_("You do not have permission to use Budget {0}").format(self.custom_budget),
+					frappe.PermissionError,
+				)
+			# keep the figures finance linked; this user cannot see them
+			return
+
 		position = budget.get_budget_position(self.custom_budget, self.name)
 		self.custom_budget_amount = position["amount"]
 		self.custom_budget_committed = position["committed"]
@@ -45,6 +55,18 @@ class CustomStaffingPlan(StaffingPlan):
 				indicator="orange",
 				title=_("Over Budget"),
 			)
+
+	def validate_budget_scope(self):
+		b = frappe.db.get_value(
+			"Budget", self.custom_budget, ["docstatus", "company", "budget_against", "farm"], as_dict=True
+		)
+		if not b or b.docstatus != 1 or b.company != self.company:
+			frappe.throw(
+				_("Budget {0} is not a submitted budget for {1}").format(self.custom_budget, self.company)
+			)
+		farm = self.plan_farm()
+		if farm and (b.budget_against != "Farm" or b.farm != farm):
+			frappe.throw(_("Budget {0} is not a budget for farm {1}").format(self.custom_budget, farm))
 
 	def set_total_estimated_budget(self):
 		# Mirrors HRMS v16.10.0's body, plus headcount cost.

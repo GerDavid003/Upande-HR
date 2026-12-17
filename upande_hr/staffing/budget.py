@@ -19,6 +19,10 @@ def budget_query(doctype, txt, searchfield, start, page_len, filters):
 		filters = frappe.parse_json(filters)
 	filters = frappe._dict(filters or {})
 
+	frappe.has_permission("Budget", "read", throw=True)
+	if filters.get("company"):
+		frappe.has_permission("Company", "read", filters.company, throw=True)
+
 	conditions = [
 		"b.docstatus = 1",
 		"b.company = %(company)s",
@@ -44,6 +48,6 @@ def budget_query(doctype, txt, searchfield, start, page_len, filters):
 			"to_date": filters.get("to_date"),
 			"txt": f"%{txt or ''}%",
 			"start": frappe.utils.cint(start),
-			"page_len": frappe.utils.cint(page_len) or 20,
+			"page_len": min(frappe.utils.cint(page_len) or 20, 100),
 		},
 	)
