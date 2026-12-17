@@ -1,9 +1,9 @@
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, fmt_money
 from hrms.hr.doctype.staffing_plan.staffing_plan import StaffingPlan
 
-from upande_hr.staffing import counts
+from upande_hr.staffing import budget, counts
 
 
 class CustomStaffingPlan(StaffingPlan):
@@ -17,6 +17,34 @@ class CustomStaffingPlan(StaffingPlan):
 			# mandatory_depends_on is client-side only, so enforce it here too
 			frappe.throw(_("Farm is required for a Farm Staffing Plan"), frappe.MandatoryError)
 		super().validate()
+		self.set_budget_position()
+
+	def set_budget_position(self):
+		# Warning only: the budget guides planning and never blocks a save.
+		if not self.get("custom_budget"):
+			self.custom_budget_amount = 0
+			self.custom_budget_committed = 0
+			self.custom_budget_balance = 0
+			return
+
+		position = budget.get_budget_position(self.custom_budget, self.name)
+		self.custom_budget_amount = position["amount"]
+		self.custom_budget_committed = position["committed"]
+		cost = flt(self.custom_total_headcount_cost)
+		self.custom_budget_balance = position["amount"] - position["committed"] - cost
+
+		if self.custom_budget_balance < 0:
+			currency = frappe.get_cached_value("Company", self.company, "default_currency")
+			frappe.msgprint(
+				_("Headcount cost {0} exceeds the remaining budget {1} on {2} by {3}").format(
+					fmt_money(cost, currency=currency),
+					fmt_money(position["amount"] - position["committed"], currency=currency),
+					self.custom_budget,
+					fmt_money(-self.custom_budget_balance, currency=currency),
+				),
+				indicator="orange",
+				title=_("Over Budget"),
+			)
 
 	def set_total_estimated_budget(self):
 		# Mirrors HRMS v16.10.0's body, plus headcount cost.
