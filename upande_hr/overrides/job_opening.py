@@ -9,6 +9,7 @@ from upande_hr.staffing import counts
 class CustomJobOpening(JobOpening):
 	def validate_current_vacancies(self):
 		# Mirrors HRMS v16.10.0 validate_current_vacancies, with farm-scoped plans.
+		# Mirrors upstream HRMS >=16.5x: closing an opening is never blocked by the vacancy check.
 		if self.status == "Closed":
 			return
 

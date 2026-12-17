@@ -112,7 +112,8 @@ class TestJobOpeningFarm(unittest.TestCase):
 	def test_get_active_plans_scope(self):
 		today = nowdate()
 		plan_a = self.make_plan(FARM_A)
-		self.assertEqual([p.name for p in counts.get_active_plans(COMPANY, DESIGNATION, FARM_A, today, today)], [plan_a.name])
+		plans = counts.get_active_plans(COMPANY, DESIGNATION, FARM_A, today, today)
+		self.assertEqual([p.name for p in plans], [plan_a.name])
 		self.assertEqual(counts.get_active_plans(COMPANY, DESIGNATION, FARM_B, today, today), [])
 		self.assertEqual(counts.get_active_plans(COMPANY, DESIGNATION, None, today, today), [])
 		self.assertTrue(counts.has_farm_plans(COMPANY, DESIGNATION, today, today))
@@ -126,10 +127,39 @@ class TestJobOpeningFarm(unittest.TestCase):
 		self.assertEqual(counts.get_designation_counts(DESIGNATION, COMPANY, FARM_B)["job_openings"], 0)
 		self.assertEqual(counts.get_designation_counts(DESIGNATION, COMPANY, None)["job_openings"], 2)
 
-	def test_no_farm_parity_with_stock(self):
-		from hrms.hr.doctype.staffing_plan.staffing_plan import get_designation_counts as stock
+	def test_closed_opening_skips_vacancy_check(self):
+		self.make_plan(FARM_A)
+		opening = self.make_opening(None, status="Closed")
+		opening.insert()  # no "set a Farm" error
+		self.assertFalse(opening.staffing_plan)
 
-		self.make_opening(FARM_A).insert()
+	def test_farmless_opening_with_farm_plan_rejected(self):
+		plan_a = self.make_plan(FARM_A)
+		opening = self.make_opening(None, staffing_plan=plan_a.name)
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			opening.insert()
+		self.assertIn("Please set a Farm", str(ctx.exception))
+
+	def test_company_plan_parity_with_stock(self):
+		from hrms.hr.doctype.job_opening.job_opening import JobOpening
+
+		self.make_plan()  # company-wide, positions 6 + 2 = 8
+		self.make_opening(None).insert()
+		custom, stock = self.make_opening(None), self.make_opening(None)
+		custom.validate_current_vacancies()
+		JobOpening.validate_current_vacancies(stock)
+		self.assertTrue(custom.staffing_plan)
 		self.assertEqual(
-			counts.get_designation_counts(DESIGNATION, COMPANY), stock(DESIGNATION, COMPANY, None)
+			(custom.staffing_plan, custom.planned_vacancies), (stock.staffing_plan, stock.planned_vacancies)
 		)
+		# fill up to the limit: both refuse with the same outcome
+		self.make_opening(None).insert()
+		outcomes = []
+		for fn in (
+			lambda d: d.validate_current_vacancies(),
+			lambda d: JobOpening.validate_current_vacancies(d),
+		):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				fn(self.make_opening(None))
+			outcomes.append(str(ctx.exception))
+		self.assertEqual(outcomes[0], outcomes[1])
