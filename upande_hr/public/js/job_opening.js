@@ -4,8 +4,12 @@
 frappe.ui.form.on("Job Opening", {
 	setup(frm) {
 		frm.set_query("staffing_plan", () => {
+			// a farm with no plan of its own is governed by a company-wide plan
 			const filters = { company: frm.doc.company };
-			if (frm.doc.custom_farm) {
+			if (frm.doc.custom_farm && !frm.__has_farm_plan) {
+				filters.custom_is_farm_plan = ["in", [0, 1]];
+				filters.custom_farm = ["in", [frm.doc.custom_farm, ""]];
+			} else if (frm.doc.custom_farm) {
 				filters.custom_is_farm_plan = 1;
 				filters.custom_farm = frm.doc.custom_farm;
 			} else {
@@ -36,9 +40,11 @@ window.upande_job_opening = {
 				farm: frm.doc.custom_farm || null,
 				from_date: today,
 				to_date: today,
+				company_wide_fallback: 1,
 			},
 			callback(r) {
 				const plans = r.message || [];
+				frm.__has_farm_plan = plans.some((p) => p.custom_is_farm_plan);
 				if (plans.length) {
 					frm.set_value("staffing_plan", plans[0].name);
 					frm.set_value("planned_vacancies", plans[0].vacancies);

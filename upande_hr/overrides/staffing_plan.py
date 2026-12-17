@@ -46,6 +46,12 @@ class CustomStaffingPlan(StaffingPlan):
 			saved = self.get_doc_before_save()
 			for field in ("custom_budget_amount", "custom_budget_committed", "custom_budget_balance"):
 				self.set(field, (saved.get(field) if saved else frappe.db.get_value(self.doctype, self.name, field)) or 0)
+			# keep stored figures consistent with the (possibly edited) headcount cost
+			self.custom_budget_balance = (
+				flt(self.custom_budget_amount)
+				- flt(self.custom_budget_committed)
+				- flt(self.custom_total_headcount_cost)
+			)
 			return
 
 		self.validate_budget_scope()

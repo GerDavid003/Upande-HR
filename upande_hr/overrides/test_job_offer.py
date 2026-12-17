@@ -127,10 +127,23 @@ class TestJobOfferFarm(unittest.TestCase):
 		# and B is not consumed by it
 		self.make_offer(app_b)
 
-	def test_company_plan_ignores_farm_offers(self):
-		self.make_offer(self.make_applicant(FARM_A))  # no plan yet: unchecked
+	def test_company_plan_counts_all_offers(self):
+		app_a, app_b, app_none = self.make_applicant(FARM_A), self.make_applicant(FARM_B), self.make_applicant()
+		self.make_offer(app_a)  # no plan yet: unchecked, but counted later
+		self.make_plan(None, vacancies=2)
+		self.make_offer(app_b)  # farm offer under company plan counts
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_offer(app_none, submit=False)
+		self.assertIn("no vacancies", str(ctx.exception))
+
+	def test_farm_offer_under_company_plan_counts_against_it(self):
+		# openings first: with a plan in place they would hit its opening limit
+		app_a, app_b = self.make_applicant(FARM_A), self.make_applicant(FARM_B)
 		self.make_plan(None, vacancies=1)
-		self.make_offer(self.make_applicant())  # farm offer not counted
+		self.make_offer(app_a)
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_offer(app_b, submit=False)
+		self.assertIn("no vacancies", str(ctx.exception))
 
 	def test_check_vacancies_off_skips_check(self):
 		self.make_plan(None, vacancies=1)

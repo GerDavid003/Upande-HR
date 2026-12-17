@@ -109,6 +109,23 @@ class TestJobOpeningFarm(unittest.TestCase):
 		self.assertEqual(opening.staffing_plan, plan.name)
 		self.assertEqual(opening.planned_vacancies, 2)
 
+	def test_farm_opening_falls_back_to_company_plan(self):
+		plan = self.make_plan()  # company-wide, positions 6 + 2 = 8
+		opening = self.make_opening(FARM_A)
+		opening.insert()
+		self.assertEqual(opening.staffing_plan, plan.name)
+		self.assertEqual(opening.planned_vacancies, 2)
+		# explicit link to the company plan is also accepted for a farm without a plan
+		self.make_opening(FARM_B, staffing_plan=plan.name).insert()
+
+	def test_farm_opening_blocked_when_company_count_reaches_positions(self):
+		self.make_plan()  # positions 8: 6 employees + 2 openings
+		self.make_opening(FARM_A).insert()
+		self.make_opening(FARM_B).insert()
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_opening(FARM_A).insert()
+		self.assertIn("already open or the hiring is complete", str(ctx.exception))
+
 	def test_get_active_plans_scope(self):
 		today = nowdate()
 		plan_a = self.make_plan(FARM_A)

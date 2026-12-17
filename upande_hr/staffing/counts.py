@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import cint, getdate
 from frappe.utils.nestedset import get_descendants_of
 from hrms.hr.doctype.staffing_plan.staffing_plan import get_designation_counts as hrms_get_designation_counts
 
@@ -55,23 +55,44 @@ def _plan_scope_sql(farm: str | None) -> tuple[str, dict]:
 
 @frappe.whitelist()
 def get_active_plans(
-	company: str, designation: str, farm: str | None, from_date, to_date
+	company: str,
+	designation: str,
+	farm: str | None,
+	from_date,
+	to_date,
+	company_wide_fallback: bool | int = False,
 ) -> list[dict]:
 	"""Submitted staffing plans overlapping the dates for a designation.
 
 	With a farm only that farm's plans; without, only company-wide plans, falling
-	back to the parent company like stock HRMS does.
+	back to the parent company like stock HRMS does. With company_wide_fallback, a
+	farm with no plan of its own falls back to the company-wide plan (recruitment).
 	"""
 	frappe.has_permission("Staffing Plan", "read", throw=True)
-	return _get_active_plans(company, designation, farm, from_date, to_date)
+	return _get_active_plans(
+		company,
+		designation,
+		farm,
+		from_date,
+		to_date,
+		company_wide_fallback=bool(cint(company_wide_fallback)),
+	)
 
 
 def _get_active_plans(
-	company, designation, farm, from_date, to_date, parent_fallback=True, strict=True
+	company,
+	designation,
+	farm,
+	from_date,
+	to_date,
+	parent_fallback=True,
+	strict=True,
+	company_wide_fallback=False,
 ) -> list[dict]:
 	"""Permission-free core of get_active_plans, for use inside document validation.
 
 	strict=False returns [] instead of throwing when company/designation is missing.
+	Rows carry custom_is_farm_plan so callers know which scope governs.
 	"""
 	if not company or not designation:
 		if not strict:
@@ -88,7 +109,8 @@ def _get_active_plans(
 		}
 	)
 	plans = frappe.db.sql(
-		f"""select sp.name, spd.vacancies, spd.number_of_positions, sp.from_date, sp.to_date
+		f"""select sp.name, spd.vacancies, spd.number_of_positions, sp.from_date, sp.to_date,
+		ifnull(sp.custom_is_farm_plan, 0) as custom_is_farm_plan
 		from `tabStaffing Plan Detail` spd join `tabStaffing Plan` sp on spd.parent = sp.name
 		where sp.company = %(company)s and spd.designation = %(designation)s and sp.docstatus = 1
 		and sp.to_date >= %(from_date)s and sp.from_date <= %(to_date)s
@@ -97,6 +119,11 @@ def _get_active_plans(
 		as_dict=True,
 	)
 
+	if not plans and farm and company_wide_fallback:
+		# no plan for this farm: the company-wide plan governs it (no mixing)
+		return _get_active_plans(
+			company, designation, None, from_date, to_date, parent_fallback, strict
+		)
 	if not plans and not farm and parent_fallback:
 		parent_company = frappe.get_cached_value("Company", company, "parent_company")
 		if parent_company:

@@ -26,7 +26,9 @@ class CustomJobOffer(JobOffer):
 		farm = self.get("custom_farm") or None
 		args = (self.company, self.designation, farm, self.offer_date, self.offer_date)
 		# stock has no parent-company fallback for offers
-		plans = counts._get_active_plans(*args, parent_fallback=False, strict=False)
+		plans = counts._get_active_plans(
+			*args, parent_fallback=False, strict=False, company_wide_fallback=True
+		)
 
 		if not plans:
 			if (
@@ -43,7 +45,7 @@ class CustomJobOffer(JobOffer):
 			return
 
 		plan = plans[0]
-		job_offers = self.get_job_offer(plan.from_date, plan.to_date, farm)
+		job_offers = self.get_job_offer(plan.from_date, plan.to_date, farm if plan.custom_is_farm_plan else None)
 		if not plan.get("vacancies") or cint(plan.vacancies) - len(job_offers) <= 0:
 			frappe.throw(
 				_("There are no vacancies under staffing plan {0}").format(
@@ -60,12 +62,13 @@ class CustomJobOffer(JobOffer):
 		return frappe.db.get_value("Job Opening", job_title, "custom_farm") or None
 
 	def get_job_offer(self, from_date, to_date, farm=None):
-		"""Submitted offers in the period for the same farm (or no farm, for company-wide plans)."""
+		"""Submitted offers in the period for the farm; all offers when farm is None (company-wide plan)."""
 		filters = {
 			"offer_date": ["between", (from_date, to_date)],
 			"designation": self.designation,
 			"company": self.company,
 			"docstatus": 1,
 		}
-		filters["custom_farm"] = farm if farm else ["is", "not set"]
+		if farm:
+			filters["custom_farm"] = farm
 		return frappe.get_all("Job Offer", filters=filters, fields=["name"])
