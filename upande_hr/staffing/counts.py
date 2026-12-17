@@ -1,4 +1,6 @@
 import frappe
+from frappe import _
+from frappe.utils import getdate
 from frappe.utils.nestedset import get_descendants_of
 from hrms.hr.doctype.staffing_plan.staffing_plan import get_designation_counts as hrms_get_designation_counts
 
@@ -43,3 +45,62 @@ def get_designation_counts(
 	job_openings = frappe.db.count("Job Opening", filters)
 
 	return {"employee_count": employee_count, "job_openings": job_openings}
+
+
+def _plan_scope_sql(farm: str | None) -> tuple[str, dict]:
+	if farm:
+		return "and sp.custom_is_farm_plan = 1 and sp.custom_farm = %(farm)s", {"farm": farm}
+	return "and ifnull(sp.custom_is_farm_plan, 0) = 0", {}
+
+
+@frappe.whitelist()
+def get_active_plans(
+	company: str, designation: str, farm: str | None, from_date, to_date
+) -> list[dict]:
+	"""Submitted staffing plans overlapping the dates for a designation.
+
+	With a farm only that farm's plans; without, only company-wide plans, falling
+	back to the parent company like stock HRMS does.
+	"""
+	frappe.has_permission("Staffing Plan", "read", throw=True)
+	if not company or not designation:
+		frappe.throw(_("Please select Company and Designation"))
+
+	scope, values = _plan_scope_sql(farm)
+	values.update(
+		{
+			"company": company,
+			"designation": designation,
+			"from_date": getdate(from_date),
+			"to_date": getdate(to_date),
+		}
+	)
+	plans = frappe.db.sql(
+		f"""select sp.name, spd.vacancies, spd.number_of_positions, sp.from_date, sp.to_date
+		from `tabStaffing Plan Detail` spd join `tabStaffing Plan` sp on spd.parent = sp.name
+		where sp.company = %(company)s and spd.designation = %(designation)s and sp.docstatus = 1
+		and sp.to_date >= %(from_date)s and sp.from_date <= %(to_date)s
+		{scope}""",
+		values,
+		as_dict=True,
+	)
+
+	if not plans and not farm:
+		parent_company = frappe.get_cached_value("Company", company, "parent_company")
+		if parent_company:
+			return get_active_plans(parent_company, designation, None, from_date, to_date)
+	return plans
+
+
+@frappe.whitelist()
+def has_farm_plans(company: str, designation: str, from_date, to_date) -> bool:
+	"""True when any submitted farm plan covers the designation in the period."""
+	frappe.has_permission("Staffing Plan", "read", throw=True)
+	return bool(
+		frappe.db.sql(
+			"""select 1 from `tabStaffing Plan Detail` spd join `tabStaffing Plan` sp on spd.parent = sp.name
+			where sp.company = %s and spd.designation = %s and sp.docstatus = 1
+			and sp.to_date >= %s and sp.from_date <= %s and sp.custom_is_farm_plan = 1 limit 1""",
+			(company, designation, getdate(from_date), getdate(to_date)),
+		)
+	)

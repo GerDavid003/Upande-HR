@@ -49,6 +49,7 @@ doctype_js = {
 	"Employee": ["public/js/contract_leave_setup.js", "public/js/employee.js"],
 	"Employee Contract": "public/js/contract_leave_setup.js",
 	"Staffing Plan": "public/js/staffing_plan.js",
+	"Job Opening": "public/js/job_opening.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -107,6 +108,7 @@ override_doctype_class = {
 	"Compensatory Leave Request": "upande_hr.overrides.compensatory_leave_request.CustomCompensatoryLeaveRequest",
 	"Leave Application": "upande_hr.overrides.leave_application.CustomLeaveApplication",
 	"Staffing Plan": "upande_hr.overrides.staffing_plan.CustomStaffingPlan",
+	"Job Opening": "upande_hr.overrides.job_opening.CustomJobOpening",
 }
 
 # Installation
