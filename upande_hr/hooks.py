@@ -48,6 +48,7 @@ doctype_js = {
 	"Leave Application": "public/js/leave_application.js",
 	"Employee": ["public/js/contract_leave_setup.js", "public/js/employee.js"],
 	"Employee Contract": "public/js/contract_leave_setup.js",
+	"Staffing Plan": "public/js/staffing_plan.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
