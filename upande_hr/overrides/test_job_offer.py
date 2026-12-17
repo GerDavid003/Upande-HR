@@ -105,3 +105,54 @@ class TestJobOfferFarm(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError) as ctx:
 			self.make_offer(self.make_applicant(), submit=False)
 		self.assertIn("no vacancies", str(ctx.exception))
+
+	def test_farmless_offer_with_only_farm_plans_throws(self):
+		self.make_plan(FARM_A)
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_offer(self.make_applicant(), submit=False)
+		self.assertIn("planned per farm", str(ctx.exception))
+
+	def test_applicant_edit_after_submit_does_not_move_offer(self):
+		self.make_plan(FARM_A, vacancies=1)
+		self.make_plan(FARM_B, vacancies=1)
+		app_a = self.make_applicant(FARM_A)
+		offer = self.make_offer(app_a)
+		self.assertEqual(offer.custom_farm, FARM_A)
+		app_b = self.make_applicant(FARM_B)
+		frappe.db.set_value("Job Applicant", app_a.name, "job_title", app_b.job_title)
+		# the submitted offer still counts against A, so another A offer is blocked
+		app_a2 = self.make_applicant(FARM_A)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_offer(app_a2, submit=False)
+		# and B is not consumed by it
+		self.make_offer(app_b)
+
+	def test_company_plan_ignores_farm_offers(self):
+		self.make_offer(self.make_applicant(FARM_A))  # no plan yet: unchecked
+		self.make_plan(None, vacancies=1)
+		self.make_offer(self.make_applicant())  # farm offer not counted
+
+	def test_check_vacancies_off_skips_check(self):
+		self.make_plan(None, vacancies=1)
+		self.make_offer(self.make_applicant())
+		frappe.db.set_single_value("HR Settings", "check_vacancies", 0)
+		self.make_offer(self.make_applicant())
+
+	def test_applicant_opening_without_farm_uses_company_plan(self):
+		self.make_plan(None, vacancies=1)
+		app = self.make_applicant()
+		app.db_set("job_title", self.make_opening_no_farm())
+		self.make_offer(app)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_offer(self.make_applicant(), submit=False)
+
+	def make_opening_no_farm(self):
+		return frappe.get_doc(
+			{
+				"doctype": "Job Opening",
+				"job_title": f"{DESIGNATION} {frappe.generate_hash(length=6)}",
+				"designation": DESIGNATION,
+				"company": COMPANY,
+				"status": "Open",
+			}
+		).insert(ignore_permissions=True).name

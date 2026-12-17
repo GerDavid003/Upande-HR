@@ -66,9 +66,16 @@ def get_active_plans(
 	return _get_active_plans(company, designation, farm, from_date, to_date)
 
 
-def _get_active_plans(company, designation, farm, from_date, to_date) -> list[dict]:
-	"""Permission-free core of get_active_plans, for use inside document validation."""
+def _get_active_plans(
+	company, designation, farm, from_date, to_date, parent_fallback=True, strict=True
+) -> list[dict]:
+	"""Permission-free core of get_active_plans, for use inside document validation.
+
+	strict=False returns [] instead of throwing when company/designation is missing.
+	"""
 	if not company or not designation:
+		if not strict:
+			return []
 		frappe.throw(_("Please select Company and Designation"))
 
 	scope, values = _plan_scope_sql(farm)
@@ -90,7 +97,7 @@ def _get_active_plans(company, designation, farm, from_date, to_date) -> list[di
 		as_dict=True,
 	)
 
-	if not plans and not farm:
+	if not plans and not farm and parent_fallback:
 		parent_company = frappe.get_cached_value("Company", company, "parent_company")
 		if parent_company:
 			return _get_active_plans(parent_company, designation, None, from_date, to_date)
@@ -101,6 +108,11 @@ def _get_active_plans(company, designation, farm, from_date, to_date) -> list[di
 def has_farm_plans(company: str, designation: str, from_date, to_date) -> bool:
 	"""True when any submitted farm plan covers the designation in the period."""
 	frappe.has_permission("Staffing Plan", "read", throw=True)
+	return _has_farm_plans(company, designation, from_date, to_date)
+
+
+def _has_farm_plans(company, designation, from_date, to_date) -> bool:
+	"""Permission-free core of has_farm_plans."""
 	return bool(
 		frappe.db.sql(
 			"""select 1 from `tabStaffing Plan Detail` spd join `tabStaffing Plan` sp on spd.parent = sp.name

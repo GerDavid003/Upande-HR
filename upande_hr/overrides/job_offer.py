@@ -7,18 +7,41 @@ from upande_hr.staffing import counts
 
 
 class CustomJobOffer(JobOffer):
+	def validate(self):
+		# The farm is stored on the offer so later edits to the applicant or opening
+		# cannot move a submitted offer between farms.
+		if self.docstatus == 0:
+			self.custom_farm = self.get_applicant_farm()
+		super().validate()
+
 	def validate_vacancies(self):
 		# Mirrors HRMS v16.10.0 validate_vacancies, with farm-scoped plans and offer counts.
-		# Uses the permission-free plan lookup: stock does not check Staffing Plan
+		# Uses the permission-free helpers: stock does not check Staffing Plan
 		# permissions here, so validation must not newly fail for HR users.
-		farm = self.get_farm()
-		plans = counts._get_active_plans(self.company, self.designation, farm, self.offer_date, self.offer_date)
-		check_vacancies = frappe.get_single("HR Settings").check_vacancies
-		if not plans or not check_vacancies:
+		if not frappe.get_single("HR Settings").check_vacancies:
+			return
+
+		farm = self.get("custom_farm") or None
+		args = (self.company, self.designation, farm, self.offer_date, self.offer_date)
+		# stock has no parent-company fallback for offers
+		plans = counts._get_active_plans(*args, parent_fallback=False, strict=False)
+
+		if not plans:
+			if (
+				not farm
+				and self.company
+				and self.designation
+				and counts._has_farm_plans(self.company, self.designation, self.offer_date, self.offer_date)
+			):
+				frappe.throw(
+					_(
+						"Designation {0} is planned per farm. Link the Job Applicant to a Job Opening with a Farm before making an offer."
+					).format(frappe.bold(self.designation))
+				)
 			return
 
 		plan = plans[0]
-		job_offers = self.get_job_offer(plan.from_date, plan.to_date)
+		job_offers = self.get_job_offer(plan.from_date, plan.to_date, farm)
 		if not plan.get("vacancies") or cint(plan.vacancies) - len(job_offers) <= 0:
 			frappe.throw(
 				_("There are no vacancies under staffing plan {0}").format(
@@ -26,7 +49,7 @@ class CustomJobOffer(JobOffer):
 				)
 			)
 
-	def get_farm(self):
+	def get_applicant_farm(self):
 		if not self.job_applicant:
 			return None
 		job_title = frappe.db.get_value("Job Applicant", self.job_applicant, "job_title")
@@ -34,23 +57,13 @@ class CustomJobOffer(JobOffer):
 			return None
 		return frappe.db.get_value("Job Opening", job_title, "custom_farm") or None
 
-	def get_job_offer(self, from_date, to_date):
+	def get_job_offer(self, from_date, to_date, farm=None):
 		"""Submitted offers in the period for the same farm (or no farm, for company-wide plans)."""
-		farm = self.get_farm()
-		farm_cond = "jo2.custom_farm = %(farm)s" if farm else "ifnull(jo2.custom_farm, '') = ''"
-		return frappe.db.sql(
-			f"""select jo.name from `tabJob Offer` jo
-			left join `tabJob Applicant` ja on ja.name = jo.job_applicant
-			left join `tabJob Opening` jo2 on jo2.name = ja.job_title
-			where jo.offer_date between %(from_date)s and %(to_date)s
-			and jo.designation = %(designation)s and jo.company = %(company)s
-			and jo.docstatus = 1 and {farm_cond}""",
-			{
-				"from_date": from_date,
-				"to_date": to_date,
-				"designation": self.designation,
-				"company": self.company,
-				"farm": farm,
-			},
-			as_dict=True,
-		)
+		filters = {
+			"offer_date": ["between", (from_date, to_date)],
+			"designation": self.designation,
+			"company": self.company,
+			"docstatus": 1,
+		}
+		filters["custom_farm"] = farm if farm else ["is", "not set"]
+		return frappe.get_all("Job Offer", filters=filters, fields=["name"])
