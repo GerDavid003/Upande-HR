@@ -34,6 +34,13 @@ class CustomStaffingPlan(StaffingPlan):
 					_("You do not have permission to use Budget {0}").format(self.custom_budget),
 					frappe.PermissionError,
 				)
+			if any(self.has_value_changed(f) for f in ("company", "custom_is_farm_plan", "custom_farm")):
+				frappe.throw(
+					_(
+						"You cannot change the company or farm of a plan linked to Budget {0} without access to it. Ask someone with Budget access, or clear the budget."
+					).format(self.custom_budget),
+					frappe.PermissionError,
+				)
 			# keep the figures finance linked; read-only fields can be forged by the
 			# client, so restore them from the database, never from self
 			saved = self.get_doc_before_save()

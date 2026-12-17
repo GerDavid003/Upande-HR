@@ -212,3 +212,11 @@ class TestBudgetGuide(unittest.TestCase):
 			doc.custom_budget = target
 			with self.assertRaises(frappe.PermissionError):
 				doc.save()
+
+	def test_scope_change_without_read_denied(self):
+		plan = self.make_plan(vacancies=1)
+		self.make_restricted_user()
+		doc = frappe.get_doc("Staffing Plan", plan.name)
+		doc.custom_farm = FARM_B
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
