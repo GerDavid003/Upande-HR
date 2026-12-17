@@ -27,16 +27,21 @@ class CustomStaffingPlan(StaffingPlan):
 			self.custom_budget_balance = 0
 			return
 
-		self.validate_budget_scope()
 		if not frappe.has_permission("Budget", "read", doc=self.custom_budget):
+			# check permission before scope so error messages leak nothing
 			if self.is_new() or self.has_value_changed("custom_budget"):
 				frappe.throw(
 					_("You do not have permission to use Budget {0}").format(self.custom_budget),
 					frappe.PermissionError,
 				)
-			# keep the figures finance linked; this user cannot see them
+			# keep the figures finance linked; read-only fields can be forged by the
+			# client, so restore them from the database, never from self
+			saved = self.get_doc_before_save()
+			for field in ("custom_budget_amount", "custom_budget_committed", "custom_budget_balance"):
+				self.set(field, (saved.get(field) if saved else frappe.db.get_value(self.doctype, self.name, field)) or 0)
 			return
 
+		self.validate_budget_scope()
 		position = budget.get_budget_position(self.custom_budget, self.name)
 		self.custom_budget_amount = position["amount"]
 		self.custom_budget_committed = position["committed"]

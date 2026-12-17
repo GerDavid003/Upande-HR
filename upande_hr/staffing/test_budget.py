@@ -181,3 +181,34 @@ class TestBudgetGuide(unittest.TestCase):
 		other = self.make_budget(FARM_B, "2027", 5000)
 		with self.assertRaises(frappe.ValidationError):
 			self.make_plan(vacancies=1, budget=other)
+
+	def test_forged_figures_restored_without_read(self):
+		plan = self.make_plan(vacancies=1)
+		figures = (plan.custom_budget_amount, plan.custom_budget_committed, plan.custom_budget_balance)
+		self.make_restricted_user()
+		plan = frappe.get_doc("Staffing Plan", plan.name)
+		plan.custom_budget_amount = 999999
+		plan.custom_budget_committed = 1
+		plan.custom_budget_balance = 888888
+		plan.save()
+		self.assertEqual(
+			(plan.custom_budget_amount, plan.custom_budget_committed, plan.custom_budget_balance), figures
+		)
+		saved = frappe.db.get_value(
+			"Staffing Plan",
+			plan.name,
+			["custom_budget_amount", "custom_budget_committed", "custom_budget_balance"],
+		)
+		self.assertEqual(tuple(saved), figures)
+
+	def test_no_read_gets_permission_error_not_scope_message(self):
+		other = self.make_budget(FARM_B, "2027", 5000)
+		plan = self.make_plan(vacancies=1)
+		plan.custom_budget = None
+		plan.save()
+		self.make_restricted_user()
+		for target in (other,):  # a non-existent link fails earlier in standard Frappe link validation
+			doc = frappe.get_doc("Staffing Plan", plan.name)
+			doc.custom_budget = target
+			with self.assertRaises(frappe.PermissionError):
+				doc.save()

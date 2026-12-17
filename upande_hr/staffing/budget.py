@@ -23,31 +23,35 @@ def budget_query(doctype, txt, searchfield, start, page_len, filters):
 	if filters.get("company"):
 		frappe.has_permission("Company", "read", filters.company, throw=True)
 
-	conditions = [
-		"b.docstatus = 1",
-		"b.company = %(company)s",
-		"fy_from.year_start_date <= %(to_date)s",
-		"fy_to.year_end_date >= %(from_date)s",
-		"(b.name like %(txt)s or ifnull(b.farm, '') like %(txt)s or b.account like %(txt)s)",
-	]
-	if filters.get("farm"):
-		conditions.append("b.budget_against = 'Farm' and b.farm = %(farm)s")
+	# fiscal range overlaps plan dates: from-year starts before plan end, to-year ends after plan start
+	from_fys = frappe.get_all(
+		"Fiscal Year", filters={"year_start_date": ["<=", filters.get("to_date")]}, pluck="name"
+	)
+	to_fys = frappe.get_all(
+		"Fiscal Year", filters={"year_end_date": [">=", filters.get("from_date")]}, pluck="name"
+	)
+	if not from_fys or not to_fys:
+		return []
 
-	return frappe.db.sql(
-		f"""select b.name, b.account, b.farm, b.budget_amount
-		from `tabBudget` b
-		join `tabFiscal Year` fy_from on fy_from.name = b.from_fiscal_year
-		join `tabFiscal Year` fy_to on fy_to.name = b.to_fiscal_year
-		where {" and ".join(conditions)}
-		order by b.name
-		limit %(start)s, %(page_len)s""",
-		{
-			"company": filters.get("company"),
-			"farm": filters.get("farm"),
-			"from_date": filters.get("from_date"),
-			"to_date": filters.get("to_date"),
-			"txt": f"%{txt or ''}%",
-			"start": frappe.utils.cint(start),
-			"page_len": min(frappe.utils.cint(page_len) or 20, 100),
-		},
+	query_filters = {
+		"docstatus": 1,
+		"company": filters.get("company"),
+		"from_fiscal_year": ["in", from_fys],
+		"to_fiscal_year": ["in", to_fys],
+	}
+	if filters.get("farm"):
+		query_filters["budget_against"] = "Farm"
+		query_filters["farm"] = filters.farm
+
+	like = f"%{txt or ''}%"
+	# get_list applies role, user-permission and permission-query rules
+	return frappe.get_list(
+		"Budget",
+		filters=query_filters,
+		or_filters=[["name", "like", like], ["farm", "like", like], ["account", "like", like]],
+		fields=["name", "account", "farm", "budget_amount"],
+		order_by="name",
+		limit_start=frappe.utils.cint(start),
+		limit_page_length=min(frappe.utils.cint(page_len) or 20, 100),
+		as_list=True,
 	)
