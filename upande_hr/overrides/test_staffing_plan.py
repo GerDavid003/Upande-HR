@@ -115,3 +115,37 @@ class TestStaffingPlanFarm(unittest.TestCase):
 		first.cancel()
 		plan = self.make_year_plan(custom_is_farm_plan=1, custom_farm=self.farm_a)
 		self.assertTrue(frappe.db.exists("Staffing Plan", plan.name))
+
+
+class TestMarkLegacyFarmPlans(unittest.TestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("test_legacy_plan")
+		self.addCleanup(frappe.db.rollback, save_point="test_legacy_plan")
+		if not frappe.db.exists("Designation", DESIGNATION):
+			frappe.get_doc({"doctype": "Designation", "designation_name": DESIGNATION}).insert()
+
+	def test_patch_ticks_plans_with_farm(self):
+		from upande_hr.patches.mark_legacy_farm_staffing_plans import execute
+
+		def make(**kw):
+			return frappe.get_doc(
+				{
+					"doctype": "Staffing Plan",
+					"__newname": f"_Test Legacy SP {frappe.generate_hash(length=6)}",
+					"company": COMPANY,
+					"from_date": add_days(nowdate(), 1),
+					"to_date": add_days(nowdate(), 90),
+					"staffing_details": [{"designation": DESIGNATION, "vacancies": 1}],
+					**kw,
+				}
+			).insert()
+
+		legacy = make()
+		legacy.db_set({"custom_farm": FARM_A, "custom_is_farm_plan": 0})
+		company_wide = make()
+		execute()
+		execute()  # idempotent
+		self.assertEqual(frappe.db.get_value("Staffing Plan", legacy.name, "custom_is_farm_plan"), 1)
+		self.assertEqual(frappe.db.get_value("Staffing Plan", legacy.name, "custom_farm"), FARM_A)
+		self.assertEqual(frappe.db.get_value("Staffing Plan", company_wide.name, "custom_is_farm_plan"), 0)
