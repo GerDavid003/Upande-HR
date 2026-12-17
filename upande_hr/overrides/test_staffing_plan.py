@@ -15,6 +15,7 @@ class TestStaffingPlanFarm(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		frappe.db.savepoint("test_staffing_plan")
+		self.addCleanup(frappe.db.rollback, save_point="test_staffing_plan")
 		if not frappe.db.exists("Designation", DESIGNATION):
 			frappe.get_doc({"doctype": "Designation", "designation_name": DESIGNATION}).insert()
 		self.farm_a, self.farm_b = FARM_A, FARM_B
@@ -35,9 +36,6 @@ class TestStaffingPlanFarm(unittest.TestCase):
 						"custom_farm": farm,
 					}
 				).insert(ignore_permissions=True, ignore_mandatory=True)
-
-	def tearDown(self):
-		frappe.db.rollback(save_point="test_staffing_plan")
 
 	def make_plan(self, **kwargs):
 		doc = {
@@ -83,3 +81,37 @@ class TestStaffingPlanFarm(unittest.TestCase):
 	def test_farm_required_when_ticked(self):
 		plan = self.make_plan(custom_is_farm_plan=1)
 		self.assertRaises(frappe.MandatoryError, plan.insert)
+
+	def make_year_plan(self, submit=False, **kwargs):
+		plan = self.make_plan(from_date="2027-01-01", to_date="2027-12-31", **kwargs)
+		plan.insert()
+		if submit:
+			plan.submit()
+		return plan
+
+	def test_two_farms_do_not_clash(self):
+		self.make_year_plan(submit=True, custom_is_farm_plan=1, custom_farm=self.farm_a)
+		plan_b = self.make_year_plan(custom_is_farm_plan=1, custom_farm=self.farm_b)
+		self.assertTrue(frappe.db.exists("Staffing Plan", plan_b.name))
+
+	def test_same_farm_clashes(self):
+		first = self.make_year_plan(submit=True, custom_is_farm_plan=1, custom_farm=self.farm_a)
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.make_year_plan(custom_is_farm_plan=1, custom_farm=self.farm_a)
+		self.assertIn(first.name, str(ctx.exception))
+
+	def test_company_plan_blocks_farm_plan(self):
+		self.make_year_plan(submit=True)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_year_plan(custom_is_farm_plan=1, custom_farm=self.farm_a)
+
+	def test_farm_plan_blocks_company_plan(self):
+		self.make_year_plan(submit=True, custom_is_farm_plan=1, custom_farm=self.farm_a)
+		with self.assertRaises(frappe.ValidationError):
+			self.make_year_plan()
+
+	def test_cancelled_plan_does_not_block(self):
+		first = self.make_year_plan(submit=True, custom_is_farm_plan=1, custom_farm=self.farm_a)
+		first.cancel()
+		plan = self.make_year_plan(custom_is_farm_plan=1, custom_farm=self.farm_a)
+		self.assertTrue(frappe.db.exists("Staffing Plan", plan.name))
