@@ -17,6 +17,7 @@ frappe.ui.form.on("Staffing Plan", {
 	},
 
 	refresh(frm) {
+		frm._saved_budget = frm.doc.custom_budget || null;
 		upande_staffing.set_budget_alert(frm);
 	},
 
@@ -39,7 +40,8 @@ frappe.ui.form.on("Staffing Plan", {
 
 frappe.ui.form.on("Staffing Plan Detail", {
 	designation(frm, cdt, cdn) {
-		upande_staffing.queue_fetch(frm, locals[cdt][cdn]);
+		// Company plans keep stock HRMS behaviour untouched.
+		if (frm.doc.custom_is_farm_plan) upande_staffing.queue_fetch(frm, locals[cdt][cdn]);
 	},
 
 	vacancies(frm, cdt, cdn) {
@@ -71,12 +73,16 @@ const upande_staffing = {
 
 	fetch(frm, row) {
 		const farm = frm.doc.custom_is_farm_plan ? frm.doc.custom_farm : null;
+		const designation = row.designation;
 		return frappe
 			.call({
 				method: "upande_hr.staffing.counts.get_designation_counts",
 				args: { designation: row.designation, company: frm.doc.company, farm: farm },
 			})
 			.then((r) => {
+				// Ignore stale responses.
+				const cur = frm.doc.custom_is_farm_plan ? frm.doc.custom_farm : null;
+				if (row.designation !== designation || (cur || null) !== (farm || null)) return;
 				const m = r.message || {};
 				const count = cint(m.employee_count);
 				// Set directly (no events) so stock handlers do not recount company-wide.
@@ -104,15 +110,23 @@ const upande_staffing = {
 
 	set_budget_alert(frm) {
 		frm.dashboard.clear_headline();
-		if (!frm.doc.custom_budget || frm.doc.custom_budget_amount == null) return;
+		if (!frm.doc.custom_budget) return;
+		if (frm.doc.custom_budget === frm._saved_budget && frm.doc.custom_budget_amount == null) return;
+		if ((frm.doc.custom_budget || null) !== (frm._saved_budget || null)) {
+			frm.dashboard.set_headline(__("Budget figures update when you save"));
+			return;
+		}
 		const currency = frappe.get_doc(":Company", frm.doc.company)?.default_currency
 			|| frappe.boot.sysdefaults.currency;
 		const fmt = (v) => format_currency(v, currency);
-		// Server-side balance is authoritative; show it as stored.
-		const balance = flt(frm.doc.custom_budget_balance);
-		const msg = __("Budget {0}, committed {1}, balance {2}", [
+		const balance =
+			flt(frm.doc.custom_budget_amount) -
+			flt(frm.doc.custom_budget_committed) -
+			flt(frm.doc.custom_total_headcount_cost);
+		const msg = __("Budget {0}, committed {1}, this plan {2}, balance {3}", [
 			fmt(frm.doc.custom_budget_amount),
 			fmt(frm.doc.custom_budget_committed),
+			fmt(frm.doc.custom_total_headcount_cost),
 			fmt(balance),
 		]);
 		frm.dashboard.set_headline_alert(msg, balance < 0 ? "red" : "green");
