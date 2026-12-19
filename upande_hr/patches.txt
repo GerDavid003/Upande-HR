@@ -13,3 +13,5 @@ upande_hr.patches.v1_0.set_default_contract_reminder_days
 upande_hr.patches.v1_0.set_default_contract_email_template
 upande_hr.patches.v1_0.backfill_employee_contracts
 upande_hr.patches.v1_0.remove_contract_type
+upande_hr.patches.v1_0.contract_reminder_days_14_7_3_0
+upande_hr.patches.v1_0.set_contract_reminder_digest_template

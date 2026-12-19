@@ -46,6 +46,8 @@ class TestContractReminders(HRMSTestSuite):
 		)
 		for c in frappe.get_all("Employee Contract", {"employee": self.employee.name}, pluck="name"):
 			frappe.db.delete("Employee Contract", {"name": c})
+		# Real contracts on the site stay out of these runs (rolled back with the test).
+		frappe.db.sql("update `tabEmployee Contract` set last_reminder_days = -1 where status = 'Active'")
 		ensure_role("Test Contract Role X")
 		ensure_role("Test Contract Role P")
 		if not frappe.db.exists("Role Profile", "Test Contract Profile P"):
@@ -69,6 +71,7 @@ class TestContractReminders(HRMSTestSuite):
 		s.enable_contract_expiry_reminders = enabled
 		s.notify_reporting_manager = manager
 		s.contract_reminder_email_template = template
+		s.contract_reminder_last_run = None
 		for p in points:
 			s.append("contract_reminder_days", {"days_before": p})
 		for r in roles:
@@ -202,36 +205,6 @@ class TestContractReminders(HRMSTestSuite):
 		self.set_settings(roles=["Test Contract Role X"])
 		self.assertIn(u, get_recipients(c))
 
-	def test_one_failing_contract_does_not_abort(self):
-		make_user("rem_a@example.com", ["Test Contract Role X"])
-		self.set_settings(roles=["Test Contract Role X"])
-		c1 = make_contract(self.employee.name, add_days(today(), -30), add_days(today(), 10))
-		emp2 = frappe.get_doc(
-			{
-				"doctype": "Employee",
-				"first_name": "Rem Second",
-				"gender": "Female",
-				"date_of_birth": "1985-01-01",
-				"date_of_joining": "2019-01-01",
-				"company": self.employee.company,
-			}
-		).insert()
-		frappe.db.set_value("Employee", emp2.name, {"date_of_joining": "2020-01-01", "status": "Active"})
-		c2 = make_contract(emp2.name, add_days(today(), -30), add_days(today(), 10))
-		real = frappe.sendmail
-
-		def flaky(*a, **kw):
-			if kw.get("reference_name") == c1.name:
-				raise Exception("boom")
-			return real(*a, **kw)
-
-		with patch("upande_hr.contracts.reminders.frappe.sendmail", side_effect=flaky):
-			send_contract_reminders()
-		self.assertEqual(self.email_count(c1), 0)
-		self.assertFalse(frappe.db.get_value("Employee Contract", c1.name, "last_reminder_days"))
-		self.assertEqual(self.email_count(c2), 1)
-		self.assertEqual(frappe.db.get_value("Employee Contract", c2.name, "last_reminder_days"), 14)
-
 	def test_subject_singular_for_one_day(self):
 		make_user("rem_a@example.com", ["Test Contract Role X"])
 		self.set_settings(roles=["Test Contract Role X"], points=(1,))
@@ -240,7 +213,7 @@ class TestContractReminders(HRMSTestSuite):
 		subject = frappe.db.get_value(
 			"Notification Log", {"document_type": "Employee Contract", "document_name": c.name}, "subject"
 		)
-		self.assertTrue(subject.startswith("Contract ending in 1 day:"), subject)
+		self.assertTrue(subject.startswith("Contract expiry reminder: 1 contract ending soon ("), subject)
 
 	def test_email_body_escaped(self):
 		make_user("rem_a@example.com", ["Test Contract Role X"])
@@ -251,8 +224,7 @@ class TestContractReminders(HRMSTestSuite):
 		msg = frappe.db.get_value(
 			"Email Queue", {"reference_doctype": "Employee Contract", "reference_name": c.name}, "message"
 		)
-		self.assertIn("&lt;b&gt;", msg)
-		self.assertIn("&lt;b&gt;x&lt;/b&gt; (", msg)
+		self.assertIn("&lt;b&gt;x&lt;/b&gt;", msg)
 
 	def make_template(self, subject, body, use_html=0):
 		name = "UHR Reminder Test Template"
@@ -290,8 +262,8 @@ class TestContractReminders(HRMSTestSuite):
 	def test_custom_email_template_used(self):
 		make_user("rem_a@example.com", ["Test Contract Role X"])
 		tpl = self.make_template(
-			"Heads up: {{ employee_name }} in {{ days_left }}",
-			"<p>Custom body for {{ employee_name }}, ends {{ end_date }}, #{{ contract_number }} {{ link }}</p>",
+			"Heads up: {{ contracts[0].employee_name }} in {{ contracts[0].days_left }}",
+			"{% set c = contracts[0] %}<p>Custom body for {{ c.employee_name }}, ends {{ c.end_date }}, #{{ c.contract_number }} {{ c.link }}</p>",
 		)
 		self.set_settings(roles=["Test Contract Role X"], template=tpl)
 		c = make_contract(self.employee.name, add_days(today(), -30), add_days(today(), 10))
@@ -304,7 +276,7 @@ class TestContractReminders(HRMSTestSuite):
 
 	def test_custom_html_email_template_used(self):
 		make_user("rem_a@example.com", ["Test Contract Role X"])
-		tpl = self.make_template("S {{ days_left }}", "<div>Raw html {{ employee }}</div>", use_html=1)
+		tpl = self.make_template("S {{ days_left }}", "<div>Raw html {{ contracts[0].employee }}</div>", use_html=1)
 		self.set_settings(roles=["Test Contract Role X"], template=tpl)
 		c = make_contract(self.employee.name, add_days(today(), -30), add_days(today(), 10))
 		send_contract_reminders()
@@ -312,7 +284,7 @@ class TestContractReminders(HRMSTestSuite):
 
 	def test_custom_template_body_escaped(self):
 		make_user("rem_a@example.com", ["Test Contract Role X"])
-		tpl = self.make_template("S", "<p>Name: {{ employee_name }}</p>")
+		tpl = self.make_template("S", "<p>Name: {{ contracts[0].employee_name }}</p>")
 		self.set_settings(roles=["Test Contract Role X"], template=tpl)
 		c = make_contract(self.employee.name, add_days(today(), -30), add_days(today(), 10))
 		frappe.db.set_value("Employee Contract", c.name, "employee_name", "<b>x</b>")
@@ -350,8 +322,10 @@ class TestContractReminders(HRMSTestSuite):
 		self.set_settings(roles=["Test Contract Role X"], template=DEFAULT_EMAIL_TEMPLATE, points=(1,))
 		c = make_contract(self.employee.name, add_days(today(), -30), add_days(today(), 1))
 		send_contract_reminders()
-		self.assertTrue(self.log_subject(c).startswith("Contract ending in 1 day:"), self.log_subject(c))
-		self.assertIn("Open contract", self.queued_message(c))
+		self.assertTrue(
+			self.log_subject(c).startswith("Contract expiry reminder: 1 contract ending soon ("), self.log_subject(c)
+		)
+		self.assertIn("Renew Selected", self.queued_message(c))
 
 	def test_uninstall_removes_seeded_template_only(self):
 		from upande_hr.install import DEFAULT_EMAIL_TEMPLATE, set_default_email_template

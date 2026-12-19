@@ -10,7 +10,8 @@
   "contract_reminder_days",
   "contract_reminder_recipients",
   "notify_reporting_manager",
-  "contract_reminder_email_template"
+  "contract_reminder_email_template",
+  "contract_reminder_last_run"
  ],
  "fields": [
   {
@@ -39,7 +40,8 @@
    "fieldname": "contract_reminder_recipients",
    "fieldtype": "Table",
    "label": "Reminder Recipients",
-   "options": "Contract Reminder Recipient"
+   "options": "Contract Reminder Recipient",
+   "description": "Role and Role Profile rows expand to their enabled users. Each user only gets contracts of employees on the farms (Branch) in their User Permissions; a user with no Branch permission gets every farm. Tick All farms to send every farm to a user who has Branch permissions."
   },
   {
    "default": "0",
@@ -52,12 +54,20 @@
    "fieldtype": "Link",
    "label": "Reminder Email Template",
    "options": "Email Template",
-   "description": "Subject and message of the reminder email. Available fields: employee, employee_name, company, department, contract (ID), contract_number, employment_type, start_date, end_date, days_left, days_text (e.g. \"ending in 14 days\", \"ends today\"), link. Leave empty to use the built-in message."
+   "description": "Subject and message of the reminder digest, one email per recipient per reminder run. Available fields: contracts (a list; each has employee, employee_name, branch, department, employment_type, contract, contract_number, start_date, end_date, days_left, link), groups (the same contracts grouped by end date: end_date, days_left, days_text, contracts), count, farms (e.g. \"KN Farm\"), list_link, recipient, recipient_name. Leave empty to use the built-in message."
+  },
+  {
+   "fieldname": "contract_reminder_last_run",
+   "fieldtype": "Date",
+   "hidden": 1,
+   "label": "Contract Reminders Last Run",
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 12:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Upande HR Settings",

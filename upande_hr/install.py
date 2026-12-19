@@ -12,10 +12,16 @@ from upande_hr.setup.workspace import (
 )
 from upande_hr.upande_hr.employee_details import refresh_ages
 
-DEFAULT_REMINDER_DAYS = (30, 14, 7, 0)
+DEFAULT_REMINDER_DAYS = (14, 7, 3, 0)
+# The defaults until Dec 2026. update_legacy_reminder_days moves a site still on exactly
+# these to DEFAULT_REMINDER_DAYS.
+LEGACY_REMINDER_DAYS = (30, 14, 7, 0)
 DEFAULT_REMINDER_ROLE = "HR Manager"
 CONTRACT = "Employee Contract"
-DEFAULT_EMAIL_TEMPLATE = "Contract Expiry Reminder"
+# The digest template (one email per recipient listing all their due contracts).
+DEFAULT_EMAIL_TEMPLATE = "Contract Expiry Reminder Digest"
+# The per-contract template seeded before the digest. Left on sites that have it, unused.
+LEGACY_EMAIL_TEMPLATE = "Contract Expiry Reminder"
 CONTRACT_DOCTYPES = (CONTRACT, "Upande HR Settings", "Contract Reminder Day", "Contract Reminder Recipient")
 
 
@@ -45,7 +51,7 @@ def after_migrate():
 def set_default_reminder_days():
 	"""Seed the contract reminder settings. Each part only when it is still empty.
 
-	Reminder points 30/14/7/0. If there are no recipients yet, one Role -> HR Manager row
+	Reminder points 14/7/3/0. If there are no recipients yet, one Role -> HR Manager row
 	and reminders switched on. HR edits both tables in Upande HR Settings afterwards, and
 	nothing here overwrites those edits.
 	"""
@@ -65,25 +71,45 @@ def set_default_reminder_days():
 		settings.save(ignore_permissions=True)
 
 
+def update_legacy_reminder_days():
+	"""Move reminder days from the old default 30/14/7/0 to 14/7/3/0.
+
+	Only when the rows are still exactly the old default (in any order); days HR has
+	edited are left alone. Returns True when it changed them.
+	"""
+	settings = frappe.get_single("Upande HR Settings")
+	days = sorted((row.days_before for row in settings.contract_reminder_days), reverse=True)
+	if tuple(days) != LEGACY_REMINDER_DAYS:
+		return False
+	settings.set("contract_reminder_days", [])
+	for days_before in DEFAULT_REMINDER_DAYS:
+		settings.append("contract_reminder_days", {"days_before": days_before})
+	settings.save(ignore_permissions=True)
+	return True
+
+
 def set_default_email_template():
-	"""Seed an editable reminder Email Template and select it, without touching client edits.
+	"""Seed the editable reminder digest Email Template and select it, without touching client edits.
 
 	Created by code rather than shipped as a fixture: a fixture would overwrite HR's
-	edits to the wording on every migrate.
+	edits to the wording on every migrate. Selected only when no template is chosen or the
+	old per-contract default (LEGACY_EMAIL_TEMPLATE) still is, which cannot render a digest.
+	Any other template HR picked stays selected. The old template itself is kept.
 	"""
-	from upande_hr.contracts.reminders import DEFAULT_SUBJECT, EMAIL_TEMPLATE
+	from upande_hr.contracts.reminders import DIGEST_SUBJECT, DIGEST_TEMPLATE
 
 	if not frappe.db.exists("Email Template", DEFAULT_EMAIL_TEMPLATE):
 		frappe.get_doc(
 			{
 				"doctype": "Email Template",
 				"name": DEFAULT_EMAIL_TEMPLATE,
-				"subject": DEFAULT_SUBJECT,
+				"subject": DIGEST_SUBJECT,
 				"use_html": 1,
-				"response_html": EMAIL_TEMPLATE.strip(),
+				"response_html": DIGEST_TEMPLATE.strip(),
 			}
 		).insert(ignore_permissions=True)
-	if not frappe.db.get_single_value("Upande HR Settings", "contract_reminder_email_template"):
+	current = frappe.db.get_single_value("Upande HR Settings", "contract_reminder_email_template")
+	if not current or current == LEGACY_EMAIL_TEMPLATE:
 		frappe.db.set_single_value("Upande HR Settings", "contract_reminder_email_template", DEFAULT_EMAIL_TEMPLATE)
 
 
@@ -143,7 +169,7 @@ def _delete_contract_records():
 		frappe.db.delete("Scheduled Job Type", {"name": ["in", job_types]})
 
 	frappe.db.delete("Series", {"name": ["like", "HR-CON-%"]})
-	frappe.db.delete("Email Template", {"name": DEFAULT_EMAIL_TEMPLATE})
+	frappe.db.delete("Email Template", {"name": ["in", [DEFAULT_EMAIL_TEMPLATE, LEGACY_EMAIL_TEMPLATE]]})
 	frappe.db.delete("Error Log", {"method": ["like", "Contract reminder failed%"]})
 
 

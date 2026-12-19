@@ -10,7 +10,7 @@ from statistics import median
 import frappe
 from frappe.utils import add_days, add_months, cint, getdate
 
-from upande_hr.api.hr_dashboard import TEST_FARM, check_hr_manager
+from upande_hr.api.hr_dashboard import TEST_FARM, check_hr_manager, is_test_employee
 from upande_hr.api.hr_dashboard_attendance import PRESENT_STATUSES, _rate
 from upande_hr.api.hr_dashboard_recruitment import _filters as _recruitment_filters
 from upande_hr.api.hr_dashboard_recruitment import _openings_in_scope, _summary as _recruitment_summary
@@ -41,8 +41,7 @@ ATTENDANCE_SQL = """SELECT employee, status, COUNT(*) AS days FROM `tabAttendanc
 GENDER_SEGMENTS = (("female", "Female"), ("male", "Male"), ("not_recorded", "Not recorded"))
 
 
-def _is_test_employee(e):
-	return e.get("custom_farm") == TEST_FARM or e.get("branch") == TEST_FARM
+_is_test_employee = is_test_employee
 
 
 def _without_test_farm(rows, farm=None, branch=None):

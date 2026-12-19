@@ -6,7 +6,8 @@
  "engine": "InnoDB",
  "field_order": [
   "recipient_type",
-  "recipient"
+  "recipient",
+  "all_farms"
  ],
  "fields": [
   {
@@ -14,7 +15,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Recipient Type",
-   "options": "Role\nRole Profile",
+   "options": "Role\nRole Profile\nUser",
    "reqd": 1
   },
   {
@@ -24,11 +25,19 @@
    "label": "Recipient",
    "options": "recipient_type",
    "reqd": 1
+  },
+  {
+   "default": "0",
+   "description": "Send reminders for every farm, even if this user has Branch permissions.",
+   "fieldname": "all_farms",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "All farms"
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-11-18 12:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hr",
  "name": "Contract Reminder Recipient",
