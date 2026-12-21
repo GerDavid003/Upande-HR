@@ -143,6 +143,11 @@ fixtures = [
 					"HR Settings-custom_mod_generate_weeks_ahead",
 					"HR Settings-custom_mod_min_on_duty",
 					"Holiday List Assignment-custom_mod_roster",
+					# Attendance Labels section, after the last MOD Roster field, and the
+					# label an approved Attendance Request leaves on its Attendance days.
+					"HR Settings-custom_attendance_labels_section",
+					"HR Settings-custom_attendance_label_map",
+					"Attendance-custom_attendance_label",
 					# Probation tab on Employee, directly after the Overview tab (anchored on
 					# its last field, HRMS's grade).
 					"Employee-custom_probation_tab",
@@ -255,6 +260,12 @@ doc_events = {
 		# Runs after Attendance.validate(), so it gets the last word over
 		# check_leave_record() reassigning status back to "On Leave".
 		"validate": "upande_hr.overrides.attendance.reassert_comp_off_override"
+	},
+	# Attendance Labels: an approved request's reason is mapped to a short label
+	# (HR Settings > Attendance Labels) shown in the Custom Monthly Attendance Sheet.
+	"Attendance Request": {
+		"on_submit": "upande_hr.attendance.labels.apply_attendance_label",
+		"on_cancel": "upande_hr.attendance.labels.clear_attendance_label",
 	},
 }
 
